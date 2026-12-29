@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadConfig } from './config.js';
 import { initCommand } from './commands/init.js';
+import { runCommand } from './commands/run.js';
 
 const HELP_TEXT = `ctxpack 0.1.0 — compact context for AI coding agents
 
@@ -37,6 +39,9 @@ Examples:
   ctxpack read src/app.js --lines 40-80
   ctxpack --dir ./project read README.md
 `;
+
+const NO_TEST_COMMAND_MESSAGE =
+  "No test.command configured. Run 'ctxpack init' or pass a command explicitly.";
 
 function readVersion() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -119,6 +124,50 @@ function parseInitArgs(args) {
   return { force, help: false };
 }
 
+function parseRunOptions(args, { allowFilter = false } = {}) {
+  const separatorIndex = args.indexOf('--');
+  const head = separatorIndex === -1 ? args : args.slice(0, separatorIndex);
+  const tail = separatorIndex === -1 ? [] : args.slice(separatorIndex + 1);
+
+  const positionals = [];
+  let maxChars;
+  let timeout;
+  let filter = null;
+  let help = false;
+
+  for (let i = 0; i < head.length; i += 1) {
+    const arg = head[i];
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+      continue;
+    }
+    if (arg === '--max-chars' || arg.startsWith('--max-chars=')) {
+      const value = arg === '--max-chars' ? head[++i] : arg.slice('--max-chars='.length);
+      if (value === undefined) throw new Error('Missing value for --max-chars');
+      maxChars = parsePositiveInt(value, '--max-chars');
+      continue;
+    }
+    if (arg === '--timeout' || arg.startsWith('--timeout=')) {
+      const value = arg === '--timeout' ? head[++i] : arg.slice('--timeout='.length);
+      if (value === undefined) throw new Error('Missing value for --timeout');
+      timeout = parsePositiveSeconds(value, '--timeout');
+      continue;
+    }
+    if (allowFilter && (arg === '--filter' || arg.startsWith('--filter='))) {
+      const value = arg === '--filter' ? head[++i] : arg.slice('--filter='.length);
+      if (value === undefined) throw new Error('Missing value for --filter');
+      filter = value;
+      continue;
+    }
+    if (arg.startsWith('-') && arg !== '-') {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+    positionals.push(arg);
+  }
+
+  return { positionals, tail, maxChars, timeout, filter, help, hasSeparator: separatorIndex !== -1 };
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const { dir, rest } = extractGlobalDir(argv);
 
@@ -148,6 +197,63 @@ export async function main(argv = process.argv.slice(2)) {
       }
       return initCommand({ cwd, force: parsed.force });
     }
+
+    case 'run': {
+      ensureProjectDir(cwd);
+      const parsed = parseRunOptions(args);
+      if (parsed.help) {
+        process.stdout.write(HELP_TEXT);
+        return 0;
+      }
+      if (parsed.hasSeparator && parsed.positionals.length > 0) {
+        throw new Error('Pass the command either as a quoted string or after --, not both');
+      }
+      let runTarget = parsed.tail.length > 0 ? parsed.tail.join(' ') : parsed.positionals.join(' ');
+      if (!runTarget.trim()) {
+        const config = loadConfig(cwd);
+        runTarget = config.test.command ?? '';
+      }
+      if (!runTarget.trim()) {
+        process.stderr.write(`${NO_TEST_COMMAND_MESSAGE}\n`);
+        return 1;
+      }
+      return runCommand({
+        cwd,
+        command: runTarget,
+        maxChars: parsed.maxChars,
+        timeoutSeconds: parsed.timeout,
+      });
+    }
+
+    case 'test': {
+      ensureProjectDir(cwd);
+      const parsed = parseRunOptions(args, { allowFilter: true });
+      if (parsed.help) {
+        process.stdout.write(HELP_TEXT);
+        return 0;
+      }
+      if (parsed.hasSeparator || parsed.positionals.length > 0) {
+        throw new Error("The 'test' command does not accept a command argument; configure test.command instead");
+      }
+      const config = loadConfig(cwd);
+      let testCommand = config.test.command;
+      if (parsed.filter !== null && config.test.filterCommandTemplate) {
+        testCommand = config.test.filterCommandTemplate
+          .split('{filter}')
+          .join(parsed.filter);
+      }
+      if (!testCommand || !testCommand.trim()) {
+        process.stderr.write(`${NO_TEST_COMMAND_MESSAGE}\n`);
+        return 1;
+      }
+      return runCommand({
+        cwd,
+        command: testCommand,
+        maxChars: parsed.maxChars,
+        timeoutSeconds: parsed.timeout,
+      });
+    }
+
     default:
       throw new Error(`Unknown command: ${command}. Run 'ctxpack --help' for usage.`);
   }
