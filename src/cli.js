@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { initCommand } from './commands/init.js';
 import { runCommand } from './commands/run.js';
+import { readCommand } from './commands/read.js';
 
 const HELP_TEXT = `ctxpack 0.1.0 — compact context for AI coding agents
 
@@ -110,6 +111,24 @@ function parsePositiveSeconds(value, label) {
   return parsed;
 }
 
+function shellQuoteToken(token) {
+  if (token === '') return '""';
+  if (/^["'].*["']$/.test(token)) return token;
+  if (/^(?:\d?>>?|\d?<|&&|\|\||\||;|&|2>&1)$/.test(token)) return token;
+  if (/^[A-Za-z0-9_@%+=:,./\\*?\[\]~-]+$/.test(token)) return token;
+  if (process.platform === 'win32') {
+    return `"${token.replace(/"/g, '\\"')}"`;
+  }
+  if (!token.includes("'")) return `'${token}'`;
+  if (!/["$`\\]/.test(token)) return `"${token}"`;
+  return `'${token.replace(/'/g, "'\\''")}'`;
+}
+
+function formatTailCommand(tail) {
+  if (tail.length <= 1) return tail.join(' ');
+  return tail.map(shellQuoteToken).join(' ');
+}
+
 function parseInitArgs(args) {
   let force = false;
   for (const arg of args) {
@@ -168,6 +187,50 @@ function parseRunOptions(args, { allowFilter = false } = {}) {
   return { positionals, tail, maxChars, timeout, filter, help, hasSeparator: separatorIndex !== -1 };
 }
 
+function parseReadArgs(args) {
+  const positionals = [];
+  let lines = null;
+  let maxLines = null;
+  let full = false;
+  let help = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+      continue;
+    }
+    if (arg === '--lines' || arg.startsWith('--lines=')) {
+      const value = arg === '--lines' ? args[++i] : arg.slice('--lines='.length);
+      if (value === undefined) throw new Error('Missing value for --lines');
+      lines = value;
+      continue;
+    }
+    if (arg === '--max-lines' || arg.startsWith('--max-lines=')) {
+      const value = arg === '--max-lines' ? args[++i] : arg.slice('--max-lines='.length);
+      if (value === undefined) throw new Error('Missing value for --max-lines');
+      maxLines = parsePositiveInt(value, '--max-lines');
+      continue;
+    }
+    if (arg === '--full') {
+      full = true;
+      continue;
+    }
+    if (arg.startsWith('-') && arg !== '-') {
+      throw new Error(`Unknown option for read: ${arg}`);
+    }
+    positionals.push(arg);
+  }
+
+  if (help) return { help: true };
+  if (positionals.length === 0) throw new Error('Missing file path for read');
+  if (positionals.length > 1) {
+    throw new Error(`Unexpected extra argument for read: ${positionals[1]}`);
+  }
+
+  return { help: false, fileArg: positionals[0], lines, maxLines, full };
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const { dir, rest } = extractGlobalDir(argv);
 
@@ -208,7 +271,8 @@ export async function main(argv = process.argv.slice(2)) {
       if (parsed.hasSeparator && parsed.positionals.length > 0) {
         throw new Error('Pass the command either as a quoted string or after --, not both');
       }
-      let runTarget = parsed.tail.length > 0 ? parsed.tail.join(' ') : parsed.positionals.join(' ');
+      let runTarget =
+        parsed.tail.length > 0 ? formatTailCommand(parsed.tail) : parsed.positionals.join(' ');
       if (!runTarget.trim()) {
         const config = loadConfig(cwd);
         runTarget = config.test.command ?? '';
@@ -251,6 +315,22 @@ export async function main(argv = process.argv.slice(2)) {
         command: testCommand,
         maxChars: parsed.maxChars,
         timeoutSeconds: parsed.timeout,
+      });
+    }
+
+    case 'read': {
+      ensureProjectDir(cwd);
+      const parsed = parseReadArgs(args);
+      if (parsed.help) {
+        process.stdout.write(HELP_TEXT);
+        return 0;
+      }
+      return readCommand({
+        cwd,
+        fileArg: parsed.fileArg,
+        lines: parsed.lines,
+        maxLines: parsed.maxLines,
+        full: parsed.full,
       });
     }
 

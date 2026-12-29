@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeTempDir, cleanupDir, writeFile, runCli } from './helpers.js';
+import { makeTempDir, cleanupDir, writeFile, runCli } from '../test-utils/helpers.js';
 
 test('init detects nested .sln, ignores node_modules, and writes config + .ctxpack/.gitignore', (t) => {
   const dir = makeTempDir();

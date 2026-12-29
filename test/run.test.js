@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { summarizeLog } from '../src/commands/run.js';
-import { makeTempDir, cleanupDir, writeFile, runCli } from './helpers.js';
+import { makeTempDir, cleanupDir, writeFile, runCli } from '../test-utils/helpers.js';
 
 function quotedCommand(scriptPath) {
   return `"${process.execPath}" "${scriptPath}"`;
