@@ -65,11 +65,11 @@ export function normalizeConfig(raw) {
 }
 
 export function configPath(cwd) {
-  return path.join(cwd, '.ctxpack.json');
+  return path.join(cwd, '.or4nge.json');
 }
 
 /**
- * Load <cwd>/.ctxpack.json. Missing files or invalid JSON return defaults.
+ * Load <cwd>/.or4nge.json. Missing files or invalid JSON return defaults.
  * @param {string} cwd
  */
 export function loadConfig(cwd) {

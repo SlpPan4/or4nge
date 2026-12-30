@@ -59,7 +59,7 @@ test('run failing command returns non-zero, saves full log, and prints compact s
   const result = runCli(['run', '--dir', dir, '--', quotedCommand(script)]);
   assert.equal(result.status, 1, result.stderr);
 
-  const logPath = path.join(dir, '.ctxpack', 'cache', 'logs', 'last-run.log');
+  const logPath = path.join(dir, '.or4nge', 'cache', 'logs', 'last-run.log');
   assert.ok(fs.existsSync(logPath));
   const fullLog = fs.readFileSync(logPath, 'utf8');
   assert.match(fullLog, /FAIL test A/);
@@ -95,7 +95,7 @@ test('run caps huge noisy output at maxChars while full log keeps every line', (
   );
 
   const command = quotedCommand(script);
-  const logPath = path.join(dir, '.ctxpack', 'cache', 'logs', 'last-run.log');
+  const logPath = path.join(dir, '.or4nge', 'cache', 'logs', 'last-run.log');
 
   const small = runCli(['run', '--dir', dir, '--max-chars', '800', '--', command]);
   assert.equal(small.status, 1, small.stderr);
@@ -154,7 +154,7 @@ test('ANSI colors are stripped from the saved log and summary', (t) => {
   assert.ok(!result.stdout.includes('\u001b'), 'stdout must not contain ANSI escapes');
   assert.ok(!result.stderr.includes('\u001b'), 'stderr must not contain ANSI escapes');
 
-  const logPath = path.join(dir, '.ctxpack', 'cache', 'logs', 'last-run.log');
+  const logPath = path.join(dir, '.or4nge', 'cache', 'logs', 'last-run.log');
   const log = fs.readFileSync(logPath, 'utf8');
   assert.ok(!log.includes('\u001b'), 'log must not contain ANSI escapes');
   assert.match(log, /FAIL colored test/);
@@ -184,7 +184,7 @@ test('test command substitutes {filter} from filterCommandTemplate', (t) => {
       filterCommandTemplate: `${base} {filter}`,
     },
   };
-  writeFile(dir, '.ctxpack.json', `${JSON.stringify(config, null, 2)}\n`);
+  writeFile(dir, '.or4nge.json', `${JSON.stringify(config, null, 2)}\n`);
 
   const result = runCli(['test', '--dir', dir, '--filter', 'ABC']);
   assert.equal(result.status, 0, result.stderr);
@@ -204,6 +204,6 @@ test('test command substitutes {filter} from filterCommandTemplate', (t) => {
   assert.equal(missing.status, 1);
   assert.match(
     missing.stderr,
-    /No test\.command configured\. Run 'ctxpack init' or pass a command explicitly\./,
+    /No test\.command configured\. Run 'or4nge init' or pass a command explicitly\./,
   );
 });

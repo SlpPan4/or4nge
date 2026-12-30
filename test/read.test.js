@@ -34,7 +34,7 @@ test('read serves full content, then UNCHANGED, then diff, then UNCHANGED again'
   assert.match(first.stdout, /line2 original/);
   assert.match(first.stdout, /line5 original/);
 
-  const snapshotDir = path.join(dir, '.ctxpack', 'cache', 'snapshots');
+  const snapshotDir = path.join(dir, '.or4nge', 'cache', 'snapshots');
   const snapshots = fs.readdirSync(snapshotDir);
   assert.equal(snapshots.length, 1);
   const snapshot = JSON.parse(fs.readFileSync(path.join(snapshotDir, snapshots[0]), 'utf8'));

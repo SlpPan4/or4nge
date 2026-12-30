@@ -8,6 +8,6 @@ try {
   }
 } catch (error) {
   const message = error && error.message ? error.message : String(error);
-  process.stderr.write(`ctxpack: ${message}\n`);
+  process.stderr.write(`or4nge: ${message}\n`);
   process.exitCode = 1;
 }

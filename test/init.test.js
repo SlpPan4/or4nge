@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeTempDir, cleanupDir, writeFile, runCli } from '../test-utils/helpers.js';
 
-test('init detects nested .sln, ignores node_modules, and writes config + .ctxpack/.gitignore', (t) => {
+test('init detects nested .sln, ignores node_modules, and writes config + .or4nge/.gitignore', (t) => {
   const dir = makeTempDir();
   t.after(() => cleanupDir(dir));
 
@@ -17,7 +17,7 @@ test('init detects nested .sln, ignores node_modules, and writes config + .ctxpa
   assert.match(result.stdout, /Detected test\.command: dotnet test Back\/App\.sln -c Release/);
   assert.match(result.stdout, /\.gitignore/);
 
-  const configText = fs.readFileSync(path.join(dir, '.ctxpack.json'), 'utf8');
+  const configText = fs.readFileSync(path.join(dir, '.or4nge.json'), 'utf8');
   assert.ok(configText.endsWith('\n'), 'config should end with a newline');
   assert.match(configText, /\n  "tokenBudget": \{\n    "runSummaryChars": 4000,\n    "readMaxLines": 400\n  \}/);
   const config = JSON.parse(configText);
@@ -28,7 +28,7 @@ test('init detects nested .sln, ignores node_modules, and writes config + .ctxpa
     'dotnet test Back/App.sln -c Release --filter "{filter}"',
   );
 
-  const ignore = fs.readFileSync(path.join(dir, '.ctxpack', '.gitignore'), 'utf8');
+  const ignore = fs.readFileSync(path.join(dir, '.or4nge', '.gitignore'), 'utf8');
   assert.equal(ignore, '*\n!.gitignore\n');
   assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false, 'root .gitignore must not be created');
 });
@@ -43,7 +43,7 @@ test('init prefers shallowest .sln and then alphabetical order, falling back to 
 
   const result = runCli(['init', '--dir', dir]);
   assert.equal(result.status, 0, result.stderr);
-  const config = JSON.parse(fs.readFileSync(path.join(dir, '.ctxpack.json'), 'utf8'));
+  const config = JSON.parse(fs.readFileSync(path.join(dir, '.or4nge.json'), 'utf8'));
   assert.equal(config.test.command, 'dotnet test Zeta/Deep/App.sln -c Release');
 
   const csDir = makeTempDir();
@@ -52,7 +52,7 @@ test('init prefers shallowest .sln and then alphabetical order, falling back to 
   writeFile(csDir, 'Alpha/App.csproj', '<Project />');
   const csResult = runCli(['init', '--dir', csDir]);
   assert.equal(csResult.status, 0, csResult.stderr);
-  const csConfig = JSON.parse(fs.readFileSync(path.join(csDir, '.ctxpack.json'), 'utf8'));
+  const csConfig = JSON.parse(fs.readFileSync(path.join(csDir, '.or4nge.json'), 'utf8'));
   assert.equal(csConfig.test.command, 'dotnet test Alpha/App.csproj -c Release');
 });
 
@@ -64,7 +64,7 @@ test('init keeps existing config without --force and regenerates with --force', 
   const first = runCli(['init', '--dir', dir]);
   assert.equal(first.status, 0, first.stderr);
 
-  const configFile = path.join(dir, '.ctxpack.json');
+  const configFile = path.join(dir, '.or4nge.json');
   const custom = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   custom.test.command = 'echo custom-edited';
   custom.tokenBudget.runSummaryChars = 1234;
@@ -77,13 +77,13 @@ test('init keeps existing config without --force and regenerates with --force', 
   assert.equal(kept.test.command, 'echo custom-edited');
   assert.equal(kept.tokenBudget.runSummaryChars, 1234);
 
-  fs.rmSync(path.join(dir, '.ctxpack'), { recursive: true, force: true });
+  fs.rmSync(path.join(dir, '.or4nge'), { recursive: true, force: true });
   const forced = runCli(['init', '--dir', dir, '--force']);
   assert.equal(forced.status, 0, forced.stderr);
   const regenerated = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   assert.equal(regenerated.test.command, 'dotnet test Back/App.sln -c Release');
   assert.equal(regenerated.tokenBudget.runSummaryChars, 4000);
-  assert.equal(fs.readFileSync(path.join(dir, '.ctxpack', '.gitignore'), 'utf8'), '*\n!.gitignore\n');
+  assert.equal(fs.readFileSync(path.join(dir, '.or4nge', '.gitignore'), 'utf8'), '*\n!.gitignore\n');
 });
 
 test('init detects npm test script and python projects and handles no detection', (t) => {
@@ -92,7 +92,7 @@ test('init detects npm test script and python projects and handles no detection'
   writeFile(npmDir, 'package.json', JSON.stringify({ scripts: { test: 'node --test' } }));
   const npmResult = runCli(['init', '--dir', npmDir]);
   assert.equal(npmResult.status, 0, npmResult.stderr);
-  const npmConfig = JSON.parse(fs.readFileSync(path.join(npmDir, '.ctxpack.json'), 'utf8'));
+  const npmConfig = JSON.parse(fs.readFileSync(path.join(npmDir, '.or4nge.json'), 'utf8'));
   assert.equal(npmConfig.test.command, 'npm test');
   assert.equal(npmConfig.test.filterCommandTemplate, 'npm test -- {filter}');
 
@@ -101,7 +101,7 @@ test('init detects npm test script and python projects and handles no detection'
   writeFile(pyDir, 'pyproject.toml', '[project]\nname = "x"\n');
   const pyResult = runCli(['init', '--dir', pyDir]);
   assert.equal(pyResult.status, 0, pyResult.stderr);
-  const pyConfig = JSON.parse(fs.readFileSync(path.join(pyDir, '.ctxpack.json'), 'utf8'));
+  const pyConfig = JSON.parse(fs.readFileSync(path.join(pyDir, '.or4nge.json'), 'utf8'));
   assert.equal(pyConfig.test.command, 'python -m pytest');
   assert.equal(pyConfig.test.filterCommandTemplate, 'python -m pytest -k {filter}');
 
@@ -110,7 +110,7 @@ test('init detects npm test script and python projects and handles no detection'
   const emptyResult = runCli(['init', '--dir', emptyDir]);
   assert.equal(emptyResult.status, 0, emptyResult.stderr);
   assert.match(emptyResult.stdout, /No test command detected/i);
-  const emptyConfig = JSON.parse(fs.readFileSync(path.join(emptyDir, '.ctxpack.json'), 'utf8'));
+  const emptyConfig = JSON.parse(fs.readFileSync(path.join(emptyDir, '.or4nge.json'), 'utf8'));
   assert.equal(emptyConfig.test.command, null);
   assert.equal(emptyConfig.test.filterCommandTemplate, null);
 });

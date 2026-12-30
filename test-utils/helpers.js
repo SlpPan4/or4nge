@@ -4,9 +4,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const CLI_PATH = fileURLToPath(new URL('../bin/ctxpack.js', import.meta.url));
+export const CLI_PATH = fileURLToPath(new URL('../bin/or4nge.js', import.meta.url));
 
-export function makeTempDir(prefix = 'ctxpack-test-') {
+export function makeTempDir(prefix = 'or4nge-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 

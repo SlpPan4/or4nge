@@ -1,8 +1,8 @@
-# ctxpack
+# or4nge
 
 **Status: alpha — Stage 1.**
 
-`ctxpack` is a small zero-dependency Node.js CLI that helps AI coding agents spend fewer
+`or4nge` is a small zero-dependency Node.js CLI that helps AI coding agents spend fewer
 context tokens. It does two things well:
 
 1. **Compact command logs** — `run` / `test` execute commands, keep the full log on disk,
@@ -23,13 +23,13 @@ AI calls, build steps, or dependencies.
 Run directly from a checkout:
 
 ```bash
-node bin/ctxpack.js --help
-node bin/ctxpack.js init
-node bin/ctxpack.js run -- npm test
-node bin/ctxpack.js read src/app.js
+node bin/or4nge.js --help
+node bin/or4nge.js init
+node bin/or4nge.js run -- npm test
+node bin/or4nge.js read src/app.js
 ```
 
-Once published, the same commands work through `npx ctxpack ...` or a global `ctxpack`
+Once published, the same commands work through `npx or4nge ...` or a global `or4nge`
 install.
 
 Every command accepts the global `-C <path>` / `--dir <path>` option (similar to
@@ -38,29 +38,29 @@ Every command accepts the global `-C <path>` / `--dir <path>` option (similar to
 ### `init`
 
 ```bash
-node bin/ctxpack.js init [--force]
+node bin/or4nge.js init [--force]
 ```
 
-- Creates `.ctxpack.json` with token budgets and a detected test command.
+- Creates `.or4nge.json` with token budgets and a detected test command.
 - Detects `.sln` / `.csproj` (prefers a solution file), the `package.json` `scripts.test`
   entry, or Python test markers (`pyproject.toml`, `pytest.ini`, `requirements.txt`).
-- Creates `.ctxpack/.gitignore` containing:
+- Creates `.or4nge/.gitignore` containing:
 
   ```gitignore
   *
   !.gitignore
   ```
 
-  This ignores all ctxpack cache/state files inside `.ctxpack/` **without modifying your
+  This ignores all or4nge cache/state files inside `.or4nge/` **without modifying your
   project's root `.gitignore`**.
-- Without `--force`, an existing `.ctxpack.json` is left untouched. `--force` regenerates it.
+- Without `--force`, an existing `.or4nge.json` is left untouched. `--force` regenerates it.
 
 ### `run` and `test`
 
 ```bash
-node bin/ctxpack.js run -- npm test
-node bin/ctxpack.js run "pytest -q"
-node bin/ctxpack.js test --filter LoginTests
+node bin/or4nge.js run -- npm test
+node bin/or4nge.js run "pytest -q"
+node bin/or4nge.js test --filter LoginTests
 ```
 
 - `run -- <command...>` joins everything after `--` with spaces.
@@ -68,7 +68,7 @@ node bin/ctxpack.js test --filter LoginTests
 - Optional flags: `--max-chars <n>` and `--timeout <seconds>` (default 600).
 - `test` runs the configured `test.command`; with `--filter <text>` it substitutes
   `{filter}` into `test.filterCommandTemplate` when present.
-- The full ANSI-stripped output is saved to `.ctxpack/cache/logs/last-run.log`.
+- The full ANSI-stripped output is saved to `.or4nge/cache/logs/last-run.log`.
 - Stdout contains a compact header (`Command`, `Exit code`, absolute `Full log` path) plus
   an error-first summary body that never exceeds the configured `runSummaryChars`
   (default 4000 characters). The shell exit code comes from the child process.
@@ -85,16 +85,16 @@ Token counts are an **approximate chars/4 heuristic**, not a real tokenizer.
 ### `read`
 
 ```bash
-node bin/ctxpack.js read src/app.js
-node bin/ctxpack.js read src/app.js --lines 40-80
-node bin/ctxpack.js read src/app.js --max-lines 120
-node bin/ctxpack.js read src/app.js --full
+node bin/or4nge.js read src/app.js
+node bin/or4nge.js read src/app.js --lines 40-80
+node bin/or4nge.js read src/app.js --max-lines 120
+node bin/or4nge.js read src/app.js --full
 ```
 
 **How deduplication works**
 
 - Each file's snapshot is stored in
-  `<project>/.ctxpack/cache/snapshots/<sha256-of-absolute-path>.json` with the last served
+  `<project>/.or4nge/cache/snapshots/<sha256-of-absolute-path>.json` with the last served
   full normalized content and its SHA-256 hash. Line endings are normalized (`\r\n` to
   `\n`) before hashing.
 - First read (or `--full`): prints file content, respecting `--max-lines` / config
@@ -111,11 +111,11 @@ node bin/ctxpack.js read src/app.js --full
 
 ## Cache location
 
-All state lives inside the project under `.ctxpack/cache/`:
+All state lives inside the project under `.or4nge/cache/`:
 
-- `.ctxpack/cache/logs/last-run.log` — latest full run log (overwritten each run)
-- `.ctxpack/cache/snapshots/` — per-file read snapshots
-- `.ctxpack/.gitignore` — keeps the whole `.ctxpack/` directory out of git
+- `.or4nge/cache/logs/last-run.log` — latest full run log (overwritten each run)
+- `.or4nge/cache/snapshots/` — per-file read snapshots
+- `.or4nge/.gitignore` — keeps the whole `.or4nge/` directory out of git
 
 ## Tests
 

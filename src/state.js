@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-export function ctxpackDir(cwd) {
-  return path.join(cwd, '.ctxpack');
+export function or4ngeDir(cwd) {
+  return path.join(cwd, '.or4nge');
 }
 
 export function cacheDir(cwd) {
-  return path.join(ctxpackDir(cwd), 'cache');
+  return path.join(or4ngeDir(cwd), 'cache');
 }
 
 export function logsDir(cwd) {
@@ -44,13 +44,13 @@ export function snapshotPath(cwd, absFilePath) {
 }
 
 /**
- * Creates <cwd>/.ctxpack/.gitignore so that all cache/state files inside
- * .ctxpack/ are ignored without modifying the project's root .gitignore.
+ * Creates <cwd>/.or4nge/.gitignore so that all cache/state files inside
+ * .or4nge/ are ignored without modifying the project's root .gitignore.
  * @param {string} cwd
- * @returns {string} path to the .ctxpack/.gitignore file
+ * @returns {string} path to the .or4nge/.gitignore file
  */
-export function ensureCtxpackGitignore(cwd) {
-  const dir = ensureDir(ctxpackDir(cwd));
+export function ensureOr4ngeGitignore(cwd) {
+  const dir = ensureDir(or4ngeDir(cwd));
   const ignorePath = path.join(dir, '.gitignore');
   if (!fs.existsSync(ignorePath)) {
     fs.writeFileSync(ignorePath, '*\n!.gitignore\n', 'utf8');

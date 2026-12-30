@@ -206,13 +206,13 @@ export function runCommand({
   const extraNotes = [];
   if (result.error) {
     if (result.error.code === 'ETIMEDOUT') {
-      extraNotes.push(`[ctxpack] Command timed out after ${timeout}s`);
+      extraNotes.push(`[or4nge] Command timed out after ${timeout}s`);
     } else {
-      extraNotes.push(`[ctxpack] Failed to execute command: ${result.error.message}`);
+      extraNotes.push(`[or4nge] Failed to execute command: ${result.error.message}`);
     }
   }
   if (result.signal) {
-    extraNotes.push(`[ctxpack] Command terminated by signal ${result.signal}`);
+    extraNotes.push(`[or4nge] Command terminated by signal ${result.signal}`);
   }
   if (extraNotes.length > 0) {
     if (fullLog.length > 0 && !fullLog.endsWith('\n')) fullLog += '\n';

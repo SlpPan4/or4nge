@@ -6,13 +6,13 @@ import { initCommand } from './commands/init.js';
 import { runCommand } from './commands/run.js';
 import { readCommand } from './commands/read.js';
 
-const HELP_TEXT = `ctxpack 0.1.0 — compact context for AI coding agents
+const HELP_TEXT = `or4nge 0.1.0 — compact context for AI coding agents
 
 Usage:
-  ctxpack [global options] <command> [options]
+  or4nge [global options] <command> [options]
 
 Commands:
-  init [--force]                  Create .ctxpack.json and .ctxpack/.gitignore
+  init [--force]                  Create .or4nge.json and .or4nge/.gitignore
   run [options] -- <command...>   Run a command, save the full log, print a compact summary
   run [options] "<command>"       Same, with a single command string
   test [--filter <text>]          Run the configured test.command
@@ -24,7 +24,7 @@ Global options:
   -V, --version      Show version
 
 Options:
-  run:   --max-chars <n>   Max summary body characters (default from .ctxpack.json: 4000)
+  run:   --max-chars <n>   Max summary body characters (default from .or4nge.json: 4000)
          --timeout <sec>   Command timeout in seconds (default: 600)
   test:  --filter <text>   Substitute {filter} in test.filterCommandTemplate
   read:  --lines A-B       Read an inclusive 1-based line range
@@ -32,17 +32,17 @@ Options:
          --full            Force full content, ignoring snapshot and line limit
 
 Examples:
-  ctxpack init
-  ctxpack run -- npm test
-  ctxpack run "pytest -q"
-  ctxpack test --filter LoginTests
-  ctxpack read src/app.js
-  ctxpack read src/app.js --lines 40-80
-  ctxpack --dir ./project read README.md
+  or4nge init
+  or4nge run -- npm test
+  or4nge run "pytest -q"
+  or4nge test --filter LoginTests
+  or4nge read src/app.js
+  or4nge read src/app.js --lines 40-80
+  or4nge --dir ./project read README.md
 `;
 
 const NO_TEST_COMMAND_MESSAGE =
-  "No test.command configured. Run 'ctxpack init' or pass a command explicitly.";
+  "No test.command configured. Run 'or4nge init' or pass a command explicitly.";
 
 function readVersion() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -335,7 +335,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
 
     default:
-      throw new Error(`Unknown command: ${command}. Run 'ctxpack --help' for usage.`);
+      throw new Error(`Unknown command: ${command}. Run 'or4nge --help' for usage.`);
   }
 }
 
