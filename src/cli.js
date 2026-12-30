@@ -12,7 +12,8 @@ Usage:
   or4nge [global options] <command> [options]
 
 Commands:
-  init [--force]                  Create .or4nge.json and .or4nge/.gitignore
+  init [--force]                  Create .or4nge.json, .or4nge/.gitignore and AGENTS.md block
+  init --remove                   Remove only the managed or4nge block from AGENTS.md
   run [options] -- <command...>   Run a command, save the full log, print a compact summary
   run [options] "<command>"       Same, with a single command string
   test [--filter <text>]          Run the configured test.command
@@ -24,6 +25,8 @@ Global options:
   -V, --version      Show version
 
 Options:
+  init:  --force     Regenerate .or4nge.json even if it already exists
+         --remove    Remove the marked or4nge rules block from AGENTS.md; keeps config/cache
   run:   --max-chars <n>   Max summary body characters (default from .or4nge.json: 4000)
          --timeout <sec>   Command timeout in seconds (default: 600)
   test:  --filter <text>   Substitute {filter} in test.filterCommandTemplate
@@ -31,8 +34,13 @@ Options:
          --max-lines <n>   Max lines served on first/full read (default from config: 400)
          --full            Force full content, ignoring snapshot and line limit
 
+Notes:
+  .or4nge.json is a normal project config (commit it or ignore it as you prefer).
+  .or4nge/ cache/state is self-ignored via the generated .or4nge/.gitignore.
+
 Examples:
   or4nge init
+  or4nge init --remove
   or4nge run -- npm test
   or4nge run "pytest -q"
   or4nge test --filter LoginTests
@@ -131,16 +139,19 @@ function formatTailCommand(tail) {
 
 function parseInitArgs(args) {
   let force = false;
+  let remove = false;
   for (const arg of args) {
     if (arg === '--force') {
       force = true;
+    } else if (arg === '--remove') {
+      remove = true;
     } else if (arg === '--help' || arg === '-h') {
       return { help: true };
     } else {
       throw new Error(`Unknown option for init: ${arg}`);
     }
   }
-  return { force, help: false };
+  return { force, remove, help: false };
 }
 
 function parseRunOptions(args, { allowFilter = false } = {}) {
@@ -258,7 +269,11 @@ export async function main(argv = process.argv.slice(2)) {
         process.stdout.write(HELP_TEXT);
         return 0;
       }
-      return initCommand({ cwd, force: parsed.force });
+      return initCommand({
+        cwd,
+        force: parsed.force,
+        remove: parsed.remove,
+      });
     }
 
     case 'run': {

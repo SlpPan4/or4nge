@@ -39,7 +39,10 @@ Every command accepts the global `-C <path>` / `--dir <path>` option (similar to
 
 ```bash
 node bin/or4nge.js init [--force]
+node bin/or4nge.js init --remove
 ```
+
+Normal `init`:
 
 - Creates `.or4nge.json` with token budgets and a detected test command.
 - Detects `.sln` / `.csproj` (prefers a solution file), the `package.json` `scripts.test`
@@ -51,9 +54,26 @@ node bin/or4nge.js init [--force]
   !.gitignore
   ```
 
-  This ignores all or4nge cache/state files inside `.or4nge/` **without modifying your
-  project's root `.gitignore`**.
-- Without `--force`, an existing `.or4nge.json` is left untouched. `--force` regenerates it.
+  This ignores all cache/state files inside `.or4nge/` **without modifying your project's
+  root `.gitignore`**.
+- Upserts the marked rules block into the project's `AGENTS.md` (created if missing).
+  The block tells coding agents to prefer `or4nge` commands. It is delimited by
+  `<!-- or4nge:start -->` / `<!-- or4nge:end -->` markers and updated idempotently:
+  running `init` twice produces byte-for-byte identical `AGENTS.md`, edits inside the
+  markers are replaced, and user text outside the markers is preserved. Existing CRLF
+  files keep CRLF line endings. If markers are corrupted/incomplete, `AGENTS.md` is left
+  untouched with a warning.
+- Without `--force`, an existing `.or4nge.json` is left untouched. `--force` regenerates it
+  (the `AGENTS.md` block is still upserted).
+
+`.or4nge.json` is a normal project config: commit it or add it to your local ignore as you
+prefer. The `.or4nge/` cache directory is self-ignored via its own `.or4nge/.gitignore`.
+
+`init --remove` removes only the managed rules block from `AGENTS.md` (collapsing any
+extra blank-line gap and keeping a single trailing newline). It never deletes `AGENTS.md`,
+`.or4nge.json`, or `.or4nge/`, does not create config/cache, and leaves `AGENTS.md`
+byte-for-byte untouched when no markers are present. Combining `--remove` with `--force`
+behaves the same as `--remove`.
 
 ### `run` and `test`
 
@@ -63,7 +83,8 @@ node bin/or4nge.js run "pytest -q"
 node bin/or4nge.js test --filter LoginTests
 ```
 
-- `run -- <command...>` joins everything after `--` with spaces.
+- `run -- <command...>` joins everything after `--` with spaces (quoting tokens that need
+  it when multiple tokens are passed).
 - `run "<command>"` runs one command string.
 - Optional flags: `--max-chars <n>` and `--timeout <seconds>` (default 600).
 - `test` runs the configured `test.command`; with `--filter <text>` it substitutes
