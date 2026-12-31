@@ -145,6 +145,7 @@ node bin/or4nge.js read src/app.js --full
 ```bash
 node bin/or4nge.js map
 node bin/or4nge.js map --budget-tokens 800
+node bin/or4nge.js map -C ./project --out map.txt
 ```
 
 `map` prints a compact plain-text overview of the project for an LLM:
@@ -167,11 +168,20 @@ entry points + totals), then to greedy whole-line truncation. The final stdout a
 satisfies `estimateTokens(stdout) <= budgetTokens` and
 `stdout.length <= budgetTokens * 4`. `map` is read-only and never writes cache files.
 
+Use `--out <file>` with `map` or `pack` to save the exact full normal output to a file and
+print only a one-line confirmation (`Wrote <chars> chars (~<est> est. tokens) to <abs path>`)
+to stdout. Parent directories are created automatically. Relative `--out` paths resolve
+against the shell's current working directory (`process.cwd()`), **not** the `-C`/`--dir`
+target repo, so `or4nge map -C C:\prog\Mapify --out map.txt` writes `map.txt` in the directory
+where you ran the command. Absolute paths work as expected. Write failures print a clean
+error to stderr and exit 1.
+
 ### `pack`
 
 ```bash
 node bin/or4nge.js pack "snapshot diff read"
 node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4 --hard-max-files 12
+node bin/or4nge.js pack "snapshot diff" --out pack.txt
 ```
 
 `pack` returns ranked code slices for a task/query within a hard token budget:
@@ -217,6 +227,11 @@ node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4
   `stdout.length <= budgetTokens * 4`; if needed, related-test lines are dropped from the
   bottom first, then lowest-priority slices, then footer detail. `pack` is read-only and
   never writes cache files.
+- `--out <file>` writes the exact full pack text to `<file>` (resolving relative paths
+  against the shell's working directory, not `-C`/`--dir`) and prints only
+  `Wrote <totalChars> chars (~<estTokens> est. tokens) to <absOutPath>`. Parent directories
+  are created automatically; write errors print to stderr and exit 1. Without `--out`
+  stdout is byte-for-byte unchanged.
 
 ### Scoping & excluding folders (`--in`, `--exclude`, `scan.excludePaths`)
 
@@ -307,9 +322,20 @@ change command output or exit codes.
 
 ```bash
 npm test
+npm run qa
+npm run qa -- --target C:\prog\Mapify
 ```
 
 Tests use `node:test`, temporary directories, and require no network access.
+
+`npm run qa` runs an offline, LLM-free golden smoke suite (`scripts/qa-pack-map.mjs`) against
+the `or4nge` repo plus a temporary mini-monorepo fixture, and optionally against a Mapify
+checkout. It auto-detects `C:\prog\Mapify` or `../Mapify`; pass `-- --target <path>` (or set
+`OR4NGE_QA_TARGET`) to point at another repo. Mapify cases are only read-only `map`/`pack`
+runs with outputs written into one temp directory that is cleaned up afterwards. If no
+Mapify target is found, those cases print `SKIP` and the rest still run. On failure, each
+failing case's full command/stdout/stderr is saved under `qa-failures/<case-slug>.txt` (ignored
+by git) for easy sharing; passing runs leave no artifacts.
 
 ## Stage 2 limitations / ideas for Stage 3
 

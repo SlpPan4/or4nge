@@ -16,6 +16,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "qa": "node scripts/qa-pack-map.mjs"
   }
 }

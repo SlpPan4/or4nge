@@ -8,6 +8,7 @@ import { readCommand } from './commands/read.js';
 import { mapCommand } from './commands/map.js';
 import { packCommand } from './commands/pack.js';
 import { normalizePathEntry } from './scan.js';
+import { estimateTokens } from './tokens.js';
 
 const HELP_TEXT = `or4nge 0.2.0 — compact context for AI coding agents
 
@@ -42,15 +43,18 @@ Options:
   map:   --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 1500)
          --in <path>          Restrict search scope to subdir/file (repeatable/comma-separated)
          --exclude <path>     Exclude folder/path for this call (repeatable/comma-separated)
+         --out <file>         Write full output to <file>; print only a short confirmation
   pack:  --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 12000)
          --max-files <m>      Primary ranked files to prefer (default from .or4nge.json: 10)
          --hard-max-files <h> Max files total contributing slices (default: 16)
          --in <path>          Restrict search scope to subdir/file (repeatable/comma-separated)
          --exclude <path>     Exclude folder/path for this call (repeatable/comma-separated)
+         --out <file>         Write full output to <file>; print only a short confirmation
 
 Notes:
   .or4nge.json is a normal project config (commit it or ignore it as you prefer).
   .or4nge/ cache/state is self-ignored via the generated .or4nge/.gitignore.
+  --out <file> resolves relative to the shell working directory (not -C/--dir).
 
 Examples:
   or4nge init
@@ -61,7 +65,9 @@ Examples:
   or4nge read src/app.js
   or4nge read src/app.js --lines 40-80
   or4nge map --budget-tokens 1500
+  or4nge map -C ./project --out map.txt
   or4nge pack "snapshot diff read" --budget-tokens 12000
+  or4nge pack "snapshot diff" --out pack.txt
   or4nge pack strats --in Back/MapifyBackend
   or4nge pack strats --exclude Front/Discord --exclude Front/Telegram
   or4nge init --exclude Front/Discord
@@ -158,6 +164,24 @@ function normalizeCliExcludePaths(rawExcludePaths) {
     result.push(normalized);
   }
   return result;
+}
+
+function writeOutFile(fullText, outArg) {
+  const absOut = path.resolve(process.cwd(), outArg);
+  try {
+    fs.mkdirSync(path.dirname(absOut), { recursive: true });
+    fs.writeFileSync(absOut, fullText, 'utf8');
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error);
+    process.stderr.write(
+      `or4nge: failed to write --out file ${absOut}: ${message}\n`,
+    );
+    return 1;
+  }
+  process.stdout.write(
+    `Wrote ${fullText.length} chars (~${estimateTokens(fullText)} est. tokens) to ${absOut}\n`,
+  );
+  return 0;
 }
 
 function validateOnlyPaths(cwd, rawOnlyPaths) {
@@ -277,6 +301,7 @@ function parseRunOptions(args, { allowFilter = false } = {}) {
 
 function parseMapArgs(args) {
   let budgetTokens = null;
+  let outPath = null;
   const onlyPaths = [];
   const excludePaths = [];
   let help = false;
@@ -306,13 +331,21 @@ function parseMapArgs(args) {
       excludePaths.push(...splitCommaPathList(value));
       continue;
     }
+    if (arg === '--out' || arg.startsWith('--out=')) {
+      const value = arg === '--out' ? args[++i] : arg.slice('--out='.length);
+      if (value === undefined || value === '') {
+        throw new Error('Missing value for --out');
+      }
+      outPath = value;
+      continue;
+    }
     if (arg.startsWith('-') && arg !== '-') {
       throw new Error(`Unknown option for map: ${arg}`);
     }
     throw new Error(`Unexpected argument for map: ${arg}`);
   }
 
-  return { help, budgetTokens, onlyPaths, excludePaths };
+  return { help, budgetTokens, onlyPaths, excludePaths, outPath };
 }
 
 function parsePackArgs(args) {
@@ -322,6 +355,7 @@ function parsePackArgs(args) {
   let budgetTokens = null;
   let maxFiles = null;
   let hardMaxFiles = null;
+  let outPath = null;
   let help = false;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -367,6 +401,14 @@ function parsePackArgs(args) {
       excludePaths.push(...splitCommaPathList(value));
       continue;
     }
+    if (arg === '--out' || arg.startsWith('--out=')) {
+      const value = arg === '--out' ? args[++i] : arg.slice('--out='.length);
+      if (value === undefined || value === '') {
+        throw new Error('Missing value for --out');
+      }
+      outPath = value;
+      continue;
+    }
     if (arg.startsWith('-') && arg !== '-') {
       throw new Error(`Unknown option for pack: ${arg}`);
     }
@@ -381,6 +423,7 @@ function parsePackArgs(args) {
     hardMaxFiles,
     onlyPaths,
     excludePaths,
+    outPath,
   };
 }
 
@@ -546,12 +589,26 @@ export async function main(argv = process.argv.slice(2)) {
       }
       const onlyPaths = validateOnlyPaths(cwd, parsed.onlyPaths);
       const excludePaths = normalizeCliExcludePaths(parsed.excludePaths);
-      return mapCommand({
+      if (parsed.outPath === null) {
+        return mapCommand({
+          cwd,
+          budgetTokens: parsed.budgetTokens,
+          onlyPaths,
+          excludePaths,
+        });
+      }
+      let fullText = '';
+      const status = mapCommand({
         cwd,
         budgetTokens: parsed.budgetTokens,
         onlyPaths,
         excludePaths,
+        out: (text) => {
+          fullText += text;
+        },
       });
+      if (status !== 0) return status;
+      return writeOutFile(fullText, parsed.outPath);
     }
 
     case 'pack': {
@@ -563,7 +620,19 @@ export async function main(argv = process.argv.slice(2)) {
       }
       const onlyPaths = validateOnlyPaths(cwd, parsed.onlyPaths);
       const excludePaths = normalizeCliExcludePaths(parsed.excludePaths);
-      return packCommand({
+      if (parsed.outPath === null) {
+        return packCommand({
+          cwd,
+          query: parsed.query,
+          budgetTokens: parsed.budgetTokens,
+          maxFiles: parsed.maxFiles,
+          hardMaxFiles: parsed.hardMaxFiles,
+          onlyPaths,
+          excludePaths,
+        });
+      }
+      let fullText = '';
+      const status = packCommand({
         cwd,
         query: parsed.query,
         budgetTokens: parsed.budgetTokens,
@@ -571,7 +640,12 @@ export async function main(argv = process.argv.slice(2)) {
         hardMaxFiles: parsed.hardMaxFiles,
         onlyPaths,
         excludePaths,
+        out: (text) => {
+          fullText += text;
+        },
       });
+      if (status !== 0) return status;
+      return writeOutFile(fullText, parsed.outPath);
     }
 
     default:
