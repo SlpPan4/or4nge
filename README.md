@@ -1,17 +1,21 @@
 # or4nge
 
-**Status: alpha — Stage 1.**
+**Status: alpha — Stage 2.**
 
 `or4nge` is a small zero-dependency Node.js CLI that helps AI coding agents spend fewer
-context tokens. It does two things well:
+context tokens. It does four things well:
 
-1. **Compact command logs** — `run` / `test` execute commands, keep the full log on disk,
+1. **Project map** — `map` prints a compact project overview (directories, source files,
+   key symbols) inside a hard token budget.
+2. **Task-scoped code packing** — `pack` ranks files for a task and returns the most
+   relevant code slices plus related test locations inside a hard token budget.
+3. **Compact command logs** — `run` / `test` execute commands, keep the full log on disk,
    and print only a hard-capped error/summary/tail digest to stdout.
-2. **Incremental file reads** — `read` remembers what it already served for a project and
+4. **Incremental file reads** — `read` remembers what it already served for a project and
    returns either one short `UNCHANGED` line or only a unified diff for modified files.
 
-Stage 1 uses plain ESM JavaScript and only Node built-in modules. There are no parsers,
-AI calls, build steps, or dependencies.
+or4nge uses plain ESM JavaScript and only Node built-in modules. There are no native
+parsers, AI calls, build steps, or dependencies.
 
 ## Requirements
 
@@ -27,6 +31,8 @@ node bin/or4nge.js --help
 node bin/or4nge.js init
 node bin/or4nge.js run -- npm test
 node bin/or4nge.js read src/app.js
+node bin/or4nge.js map --budget-tokens 1500
+node bin/or4nge.js pack "snapshot diff read" --budget-tokens 12000
 ```
 
 Once published, the same commands work through `npx or4nge ...` or a global `or4nge`
@@ -130,6 +136,100 @@ node bin/or4nge.js read src/app.js --full
   refreshes the snapshot to the full current file.
 - Files larger than 5 MB or containing NUL bytes are rejected as binary/large.
 
+### `map`
+
+```bash
+node bin/or4nge.js map
+node bin/or4nge.js map --budget-tokens 800
+```
+
+`map` prints a compact plain-text overview of the project for an LLM:
+
+- Header with project name, configured test command, and top-level source directories.
+- Directory overview with file counts (capped to the top 25 directories).
+- Files sorted by importance (non-test files and entry-point-like names such as
+  `Service`, `Controller`, `cli`, `index`, `Program`, `main` first, then alphabetical).
+  When budget is generous (>= 1000 tokens), each file line includes up to 3 top-level
+  symbol names, e.g. `src/cli.js (210 lines): main, parseArgs, help`.
+- Scans only files matching `scan.sourceExtensions` under 300 KB, skipping
+  `scan.ignoreDirs` (so `node_modules`, `bin`, `obj`, `.or4nge`, etc. never appear).
+
+Default budget is `tokenBudget.mapBudgetTokens` (1500). Output progressively degrades from
+rich (symbols + full list) to medium (paths + line counts) to compact (directory summary +
+entry points + totals), then to greedy whole-line truncation. The final stdout always
+satisfies `estimateTokens(stdout) <= budgetTokens` and
+`stdout.length <= budgetTokens * 4`. `map` is read-only and never writes cache files.
+
+### `pack`
+
+```bash
+node bin/or4nge.js pack "snapshot diff read"
+node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4
+```
+
+`pack` returns ranked code slices for a task/query within a hard token budget:
+
+- The query is required (empty query exits 1 with a usage hint instead of dumping the
+  repository). Multiple unquoted words are joined with spaces.
+- Query keywords are lowercased and tokenized, with camelCase/snake_case splitting, so
+  `pack "snapshot diff"` also matches `readSnapshotDiff`.
+- Files are scored by filename/stem matches, content occurrences, declaration-name matches
+  and path-word matches; test files are down-weighted in the main ranking.
+- For the top files (default `--max-files 6`, config `tokenBudget.packMaxFiles`), `pack`
+  extracts enclosing declaration blocks containing query hits, drops enclosing class blocks
+  when a smaller inner method covers the same hit, falls back to line windows around hits,
+  merges overlapping/adjacent ranges, and caps slices at 120 lines and 3 per file.
+- Output lists individual slices as:
+  ```text
+  ### <path> lines <A>-<B>
+  <exact lines A..B, unnumbered>
+  ```
+  Every emitted slice body contains exactly `B - A + 1` lines; `pack` never cuts a line
+  or slice mid-way. Slices that do not fit are skipped while smaller later slices may still
+  be packed greedily.
+- The footer lists up to 5 related test files with matching test block line ranges, the
+  configured `Run tests:` command, and `Slices included: k/n (est. ~T tokens)`.
+- Default budget is `tokenBudget.packBudgetTokens` (12000). The final stdout always
+  satisfies `estimateTokens(stdout) <= budgetTokens` and
+  `stdout.length <= budgetTokens * 4`; if needed, related-test lines are dropped from the
+  bottom first, then lowest-priority slices, then footer detail. `pack` is read-only and
+  never writes cache files.
+
+**Honest heuristic limitations (Stage 2):** symbol/block extraction is a **heuristic source
+slicer**, not a compiler AST. It uses declaration regexes plus a string/comment mask and
+brace matching for C-family/JS/TS/C# files, indentation blocks for Python, and line-window
+fallback around keyword hits. Complex generics/macros, unusual template strings, or heavy
+`.vue` templates may occasionally produce approximate boundaries or fall back to line
+windows. Every slice header reports `lines A-B`, so the agent can verify or widen a range
+with `or4nge read <file> --lines A-B`.
+
+## Configuration
+
+`.or4nge.json` stores:
+
+```json
+{
+  "version": 1,
+  "tokenBudget": {
+    "runSummaryChars": 4000,
+    "readMaxLines": 400,
+    "mapBudgetTokens": 1500,
+    "packBudgetTokens": 12000,
+    "packMaxFiles": 6
+  },
+  "test": { "command": null, "filterCommandTemplate": null },
+  "scan": {
+    "ignoreDirs": ["node_modules", ".git", "bin", "obj", "dist", "build", ".next", ".nuxt", ".or4nge", "coverage", ".venv", "venv", "__pycache__"],
+    "sourceExtensions": [".cs", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".py"],
+    "testPathPatterns": ["test", "tests", "integrationtests", "__tests__", "e2e"]
+  }
+}
+```
+
+Existing configs missing the new Stage 2 fields keep their custom values and receive the
+new defaults at load time. Token budgets are approximate (`Math.ceil(chars / 4)`), with the
+hard character cap (`budgetTokens * 4`) as a safety guarantee.
+
 ## Cache location
 
 All state lives inside the project under `.or4nge/cache/`:
@@ -154,9 +254,11 @@ npm test
 
 Tests use `node:test`, temporary directories, and require no network access.
 
-## Stage 1 limitations / ideas for Stage 2
+## Stage 2 limitations / ideas for Stage 3
 
 - Token estimates are heuristic (chars/4), not model-specific tokenizers.
+- Block extraction is a declaration-regex/brace-matching heuristic (no real AST), so exotic
+  syntax can produce approximate ranges or fall back to keyword line windows.
 - Summarization is regex/line-based, not AST- or language-aware.
 - `read` diffs rely on an external `git` binary and cap diffs at 30,000 characters.
-- No project-wide context packing, symbol extraction, or AI-assisted summaries yet.
+- No AI-assisted summaries or semantic embeddings yet.

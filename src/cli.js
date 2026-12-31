@@ -5,6 +5,8 @@ import { loadConfig } from './config.js';
 import { initCommand } from './commands/init.js';
 import { runCommand } from './commands/run.js';
 import { readCommand } from './commands/read.js';
+import { mapCommand } from './commands/map.js';
+import { packCommand } from './commands/pack.js';
 
 const HELP_TEXT = `or4nge 0.1.0 — compact context for AI coding agents
 
@@ -18,6 +20,8 @@ Commands:
   run [options] "<command>"       Same, with a single command string
   test [--filter <text>]          Run the configured test.command
   read <file> [options]           Read a file with UNCHANGED/diff deduplication
+  map [options]                   Print a compact project map within a token budget
+  pack "<query>" [options]        Print ranked code slices and related tests within a budget
 
 Global options:
   -C, --dir <path>   Project directory (default: current directory)
@@ -33,6 +37,9 @@ Options:
   read:  --lines A-B       Read an inclusive 1-based line range
          --max-lines <n>   Max lines served on first/full read (default from config: 400)
          --full            Force full content, ignoring snapshot and line limit
+  map:   --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 1500)
+  pack:  --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 12000)
+         --max-files <m>      Max source files to draw slices from (default: 6)
 
 Notes:
   .or4nge.json is a normal project config (commit it or ignore it as you prefer).
@@ -46,6 +53,8 @@ Examples:
   or4nge test --filter LoginTests
   or4nge read src/app.js
   or4nge read src/app.js --lines 40-80
+  or4nge map --budget-tokens 1500
+  or4nge pack "snapshot diff read" --budget-tokens 12000
   or4nge --dir ./project read README.md
 `;
 
@@ -198,6 +207,67 @@ function parseRunOptions(args, { allowFilter = false } = {}) {
   return { positionals, tail, maxChars, timeout, filter, help, hasSeparator: separatorIndex !== -1 };
 }
 
+function parseMapArgs(args) {
+  let budgetTokens = null;
+  let help = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+      continue;
+    }
+    if (arg === '--budget-tokens' || arg.startsWith('--budget-tokens=')) {
+      const value =
+        arg === '--budget-tokens' ? args[++i] : arg.slice('--budget-tokens='.length);
+      if (value === undefined) throw new Error('Missing value for --budget-tokens');
+      budgetTokens = parsePositiveInt(value, '--budget-tokens');
+      continue;
+    }
+    if (arg.startsWith('-') && arg !== '-') {
+      throw new Error(`Unknown option for map: ${arg}`);
+    }
+    throw new Error(`Unexpected argument for map: ${arg}`);
+  }
+
+  return { help, budgetTokens };
+}
+
+function parsePackArgs(args) {
+  const positionals = [];
+  let budgetTokens = null;
+  let maxFiles = null;
+  let help = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+      continue;
+    }
+    if (arg === '--budget-tokens' || arg.startsWith('--budget-tokens=')) {
+      const value =
+        arg === '--budget-tokens' ? args[++i] : arg.slice('--budget-tokens='.length);
+      if (value === undefined) throw new Error('Missing value for --budget-tokens');
+      budgetTokens = parsePositiveInt(value, '--budget-tokens');
+      continue;
+    }
+    if (arg === '--max-files' || arg.startsWith('--max-files=')) {
+      const value =
+        arg === '--max-files' ? args[++i] : arg.slice('--max-files='.length);
+      if (value === undefined) throw new Error('Missing value for --max-files');
+      maxFiles = parsePositiveInt(value, '--max-files');
+      continue;
+    }
+    if (arg.startsWith('-') && arg !== '-') {
+      throw new Error(`Unknown option for pack: ${arg}`);
+    }
+    positionals.push(arg);
+  }
+
+  return { help, query: positionals.join(' '), budgetTokens, maxFiles };
+}
+
 function parseReadArgs(args) {
   const positionals = [];
   let lines = null;
@@ -347,6 +417,34 @@ export async function main(argv = process.argv.slice(2)) {
         lines: parsed.lines,
         maxLines: parsed.maxLines,
         full: parsed.full,
+      });
+    }
+
+    case 'map': {
+      ensureProjectDir(cwd);
+      const parsed = parseMapArgs(args);
+      if (parsed.help) {
+        process.stdout.write(HELP_TEXT);
+        return 0;
+      }
+      return mapCommand({
+        cwd,
+        budgetTokens: parsed.budgetTokens,
+      });
+    }
+
+    case 'pack': {
+      ensureProjectDir(cwd);
+      const parsed = parsePackArgs(args);
+      if (parsed.help) {
+        process.stdout.write(HELP_TEXT);
+        return 0;
+      }
+      return packCommand({
+        cwd,
+        query: parsed.query,
+        budgetTokens: parsed.budgetTokens,
+        maxFiles: parsed.maxFiles,
       });
     }
 
