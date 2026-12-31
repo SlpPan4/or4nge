@@ -1,6 +1,6 @@
 # or4nge
 
-**Status: alpha — Stage 2.**
+**Status: alpha — Stage 2 (0.2.0).**
 
 `or4nge` is a small zero-dependency Node.js CLI that helps AI coding agents spend fewer
 context tokens. It does four things well:
@@ -152,7 +152,10 @@ node bin/or4nge.js map --budget-tokens 800
   When budget is generous (>= 1000 tokens), each file line includes up to 3 top-level
   symbol names, e.g. `src/cli.js (210 lines): main, parseArgs, help`.
 - Scans only files matching `scan.sourceExtensions` under 300 KB, skipping
-  `scan.ignoreDirs` (so `node_modules`, `bin`, `obj`, `.or4nge`, etc. never appear).
+  `scan.ignoreDirs` by directory name anywhere in the tree (so `node_modules`, `bin`, `obj`,
+  `dist`, `build`, `.or4nge`, etc. never appear) and `scan.excludePathParts` path substrings
+  (so unpacked design mockups and static archives such as `design/`, `zip_extracted/`,
+  `storybook-static/` are skipped).
 
 Default budget is `tokenBudget.mapBudgetTokens` (1500). Output progressively degrades from
 rich (symbols + full list) to medium (paths + line counts) to compact (directory summary +
@@ -164,7 +167,7 @@ satisfies `estimateTokens(stdout) <= budgetTokens` and
 
 ```bash
 node bin/or4nge.js pack "snapshot diff read"
-node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4
+node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4 --hard-max-files 12
 ```
 
 `pack` returns ranked code slices for a task/query within a hard token budget:
@@ -175,10 +178,24 @@ node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4
   `pack "snapshot diff"` also matches `readSnapshotDiff`.
 - Files are scored by filename/stem matches, content occurrences, declaration-name matches
   and path-word matches; test files are down-weighted in the main ranking.
-- For the top files (default `--max-files 6`, config `tokenBudget.packMaxFiles`), `pack`
-  extracts enclosing declaration blocks containing query hits, drops enclosing class blocks
-  when a smaller inner method covers the same hit, falls back to line windows around hits,
-  merges overlapping/adjacent ranges, and caps slices at 120 lines and 3 per file.
+- Files matching `scan.excludePathParts` (`design/`, `zip_extracted/`,
+  `storybook-static/`, `.storybook-static/` by default) and ignored directory names anywhere
+  in the tree (e.g. nested `dist/`, `build/`, `node_modules/`) are never scanned, ranked, or
+  listed as related tests.
+- Declaration slices in brace languages come from complete balanced `{ ... }` blocks found by
+  `extractBlocks` (including multi-line signatures), so `pack` does not emit 1-line
+  signature-only stubs. Blocks larger than 120 lines emit context windows of at least 20
+  lines around keyword hits; keyword-line fallback windows are at least 15 lines (or the full
+  file when smaller). Overlapping/adjacent ranges are merged and slices stay capped at 120
+  lines and 3 per file.
+- Within a file, candidate slices are ordered by a gentle substantive score
+  (`keywordHits * (lines >= 8 ? 1.25 : 1)` descending) then `startLine` ascending, so complete
+  methods beat tiny wrappers without arbitrary complexity.
+- `--max-files` (default 10 via `tokenBudget.packMaxFiles`) prioritizes that many primary
+  ranked files, then budget-driven adaptive fill continues with lower-ranked files while
+  whole slices still fit, up to `--hard-max-files` (default 16) contributing files total.
+  The header's `files shown: k/totalCandidates` counts distinct files that actually
+  contributed slices.
 - Output lists individual slices as:
   ```text
   ### <path> lines <A>-<B>
@@ -187,8 +204,10 @@ node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4
   Every emitted slice body contains exactly `B - A + 1` lines; `pack` never cuts a line
   or slice mid-way. Slices that do not fit are skipped while smaller later slices may still
   be packed greedily.
-- The footer lists up to 5 related test files with matching test block line ranges, the
-  configured `Run tests:` command, and `Slices included: k/n (est. ~T tokens)`.
+- The footer lists up to 5 genuinely related test files (matching meaningful filename/stem
+  words with the query or chosen source files, or a content score above a small minimum
+  threshold), with matching test block line ranges, the configured `Run tests:` command, and
+  `Slices included: k/n (est. ~T tokens)` reflecting actually included vs considered slices.
 - Default budget is `tokenBudget.packBudgetTokens` (12000). The final stdout always
   satisfies `estimateTokens(stdout) <= budgetTokens` and
   `stdout.length <= budgetTokens * 4`; if needed, related-test lines are dropped from the
@@ -215,19 +234,20 @@ with `or4nge read <file> --lines A-B`.
     "readMaxLines": 400,
     "mapBudgetTokens": 1500,
     "packBudgetTokens": 12000,
-    "packMaxFiles": 6
+    "packMaxFiles": 10
   },
   "test": { "command": null, "filterCommandTemplate": null },
   "scan": {
     "ignoreDirs": ["node_modules", ".git", "bin", "obj", "dist", "build", ".next", ".nuxt", ".or4nge", "coverage", ".venv", "venv", "__pycache__"],
     "sourceExtensions": [".cs", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".py"],
-    "testPathPatterns": ["test", "tests", "integrationtests", "__tests__", "e2e"]
+    "testPathPatterns": ["test", "tests", "integrationtests", "__tests__", "e2e"],
+    "excludePathParts": ["design/", "zip_extracted/", "storybook-static/", ".storybook-static/"]
   }
 }
 ```
 
-Existing configs missing the new Stage 2 fields keep their custom values and receive the
-new defaults at load time. Token budgets are approximate (`Math.ceil(chars / 4)`), with the
+Existing configs missing newer fields keep their custom values and receive the new defaults
+at load time (including `tokenBudget.packMaxFiles` and `scan.excludePathParts`). Token budgets are approximate (`Math.ceil(chars / 4)`), with the
 hard character cap (`budgetTokens * 4`) as a safety guarantee.
 
 ## Cache location

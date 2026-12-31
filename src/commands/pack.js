@@ -1,4 +1,4 @@
-import { loadConfig } from '../config.js';
+import { loadConfig, DEFAULT_SCAN } from '../config.js';
 import {
   walkSourceFiles,
   extractBlocks,
@@ -8,6 +8,8 @@ import {
   splitContentLines,
   splitIdentifierWords,
   isTestPath,
+  isExcludedSourcePath,
+  maskCode,
 } from '../scan.js';
 import { estimateTokens } from '../tokens.js';
 
@@ -16,7 +18,70 @@ const NO_MATCH_MESSAGE =
 const MAX_SLICE_LINES = 120;
 const MAX_SLICES_PER_FILE = 3;
 const MAX_RELATED_TESTS = 5;
+const DEFAULT_MAX_FILES = 10;
+const DEFAULT_HARD_MAX_FILES = 16;
+const MIN_FALLBACK_WINDOW_LINES = 15;
+const FALLBACK_WINDOW_PAD = 7;
+const MIN_LARGE_BLOCK_WINDOW_LINES = 20;
+const LARGE_BLOCK_WINDOW_PAD = 20;
+const MIN_RELATED_TEST_SCORE = 2;
 const TYPE_KINDS = new Set(['class', 'interface', 'record', 'struct', 'enum']);
+const GENERIC_STEM_WORDS = new Set([
+  'controller',
+  'controllers',
+  'service',
+  'services',
+  'component',
+  'components',
+  'view',
+  'views',
+  'page',
+  'pages',
+  'model',
+  'models',
+  'repository',
+  'repositories',
+  'api',
+  'apis',
+  'handler',
+  'handlers',
+  'manager',
+  'managers',
+  'provider',
+  'providers',
+  'store',
+  'stores',
+  'state',
+  'states',
+  'util',
+  'utils',
+  'helper',
+  'helpers',
+  'index',
+  'main',
+  'app',
+  'src',
+  'shared',
+  'common',
+  'core',
+  'base',
+  'client',
+  'clients',
+  'server',
+  'servers',
+  'request',
+  'requests',
+  'response',
+  'responses',
+  'dto',
+  'dtos',
+  'type',
+  'types',
+  'test',
+  'tests',
+  'spec',
+  'specs',
+]);
 const EMPTY_QUERY_MESSAGE =
   'Provide a task description or keywords, e.g. or4nge pack "read snapshot diff"';
 
@@ -99,45 +164,99 @@ function hitsInsideRange(hits, startLine, endLine) {
   return count;
 }
 
-function splitLongRange(range, maxLines) {
+function splitRangeBalanced(range, maxLines) {
+  const length = range.endLine - range.startLine + 1;
+  if (length <= maxLines) return [{ ...range }];
+  const parts = Math.ceil(length / maxLines);
+  const chunkSize = Math.ceil(length / parts);
   const chunks = [];
   let current = range.startLine;
   while (current <= range.endLine) {
-    const end = Math.min(range.endLine, current + maxLines - 1);
+    const end = Math.min(range.endLine, current + chunkSize - 1);
     chunks.push({ startLine: current, endLine: end });
     current = end + 1;
   }
   return chunks;
 }
 
-function windowsAroundHits(hits, startLine, endLine, pad = 20) {
-  const hitLines = hits
-    .map((hit) => hit.line)
-    .filter((line) => line >= startLine && line <= endLine);
+function makeContextWindow(line, totalLines, pad, minLines) {
+  if (totalLines <= 0) return null;
+  const target = Math.min(totalLines, minLines);
+  let startLine = Math.max(1, line - pad);
+  let endLine = Math.min(totalLines, line + pad);
+  while (endLine - startLine + 1 < target && startLine > 1) startLine -= 1;
+  while (endLine - startLine + 1 < target && endLine < totalLines) endLine += 1;
+  return { startLine, endLine };
+}
+
+function windowsAroundHits(
+  hits,
+  startLine,
+  endLine,
+  totalLines,
+  pad,
+  minLines,
+) {
+  const hitLines = [
+    ...new Set(
+      hits
+        .map((hit) => hit.line)
+        .filter((line) => line >= startLine && line <= endLine),
+    ),
+  ].sort((a, b) => a - b);
   if (hitLines.length === 0) {
-    return [{ startLine, endLine: Math.min(endLine, startLine + 59) }];
+    return [
+      {
+        startLine: Math.max(1, startLine),
+        endLine: Math.min(totalLines, endLine, startLine + 59),
+      },
+    ];
   }
-  const windows = hitLines.map((line) => ({
-    startLine: Math.max(startLine, line - pad),
-    endLine: Math.min(endLine, line + pad),
-  }));
+  const windows = hitLines
+    .map((line) => makeContextWindow(line, totalLines, pad, minLines))
+    .filter(Boolean);
   const merged = mergeRanges(windows);
   const chunks = [];
   for (const range of merged) {
-    chunks.push(...splitLongRange(range, MAX_SLICE_LINES));
+    chunks.push(...splitRangeBalanced(range, MAX_SLICE_LINES));
   }
   return chunks;
+}
+
+function isBraceLanguage(relPath) {
+  return !String(relPath).toLowerCase().endsWith('.py');
+}
+
+function hasBalancedBraces(lines, startLine, endLine) {
+  const text = lines.slice(startLine - 1, endLine).join('\n');
+  const masked = maskCode(text);
+  let balance = 0;
+  let hasOpen = false;
+  let hasClose = false;
+  for (const ch of masked) {
+    if (ch === '{') {
+      balance += 1;
+      hasOpen = true;
+    } else if (ch === '}') {
+      balance -= 1;
+      hasClose = true;
+      if (balance < 0) return false;
+    }
+  }
+  return hasOpen && hasClose && balance === 0;
 }
 
 function selectSlicesForFile(record, keywords) {
   const { lines } = record;
   if (lines.length === 0) return [];
   const hits = collectHitLines(lines, keywords);
+  const braceLanguage = isBraceLanguage(record.relPath);
   const validBlocks = record.blocks.filter(
     (block) =>
       block.startLine >= 1 &&
       block.endLine <= lines.length &&
-      block.endLine >= block.startLine,
+      block.endLine >= block.startLine &&
+      (!braceLanguage || hasBalancedBraces(lines, block.startLine, block.endLine)),
   );
 
   const anchorMap = new Map();
@@ -188,7 +307,14 @@ function selectSlicesForFile(record, keywords) {
         rawRanges.push({ startLine: anchor.startLine, endLine: anchor.endLine });
       } else {
         rawRanges.push(
-          ...windowsAroundHits(hits, anchor.startLine, anchor.endLine, 20),
+          ...windowsAroundHits(
+            hits,
+            anchor.startLine,
+            anchor.endLine,
+            lines.length,
+            LARGE_BLOCK_WINDOW_PAD,
+            MIN_LARGE_BLOCK_WINDOW_LINES,
+          ),
         );
       }
     }
@@ -196,10 +322,16 @@ function selectSlicesForFile(record, keywords) {
     const rankedHits = [...hits]
       .sort((a, b) => b.count - a.count || a.line - b.line)
       .slice(0, 4);
-    rawRanges = rankedHits.map((hit) => ({
-      startLine: Math.max(1, hit.line - 15),
-      endLine: Math.min(lines.length, hit.line + 20),
-    }));
+    rawRanges = rankedHits
+      .map((hit) =>
+        makeContextWindow(
+          hit.line,
+          lines.length,
+          FALLBACK_WINDOW_PAD,
+          MIN_FALLBACK_WINDOW_LINES,
+        ),
+      )
+      .filter(Boolean);
   } else {
     const firstBlock = validBlocks.find((block) => !TYPE_KINDS.has(block.kind));
     if (firstBlock && firstBlock.endLine - firstBlock.startLine + 1 <= MAX_SLICE_LINES) {
@@ -219,12 +351,16 @@ function selectSlicesForFile(record, keywords) {
     if (clamped.endLine - clamped.startLine + 1 <= MAX_SLICE_LINES) {
       finalRanges.push(clamped);
     } else {
-      const windows = mergeRanges(
-        windowsAroundHits(hits, clamped.startLine, clamped.endLine, 20),
+      finalRanges.push(
+        ...windowsAroundHits(
+          hits,
+          clamped.startLine,
+          clamped.endLine,
+          lines.length,
+          LARGE_BLOCK_WINDOW_PAD,
+          MIN_LARGE_BLOCK_WINDOW_LINES,
+        ),
       );
-      for (const window of windows) {
-        finalRanges.push(...splitLongRange(window, MAX_SLICE_LINES));
-      }
     }
   }
 
@@ -237,24 +373,32 @@ function selectSlicesForFile(record, keywords) {
     uniqueRanges.push(range);
   }
 
-  const scored = uniqueRanges.map((range) => ({
-    ...range,
-    hitCount: hitsInsideRange(hits, range.startLine, range.endLine),
-  }));
+  const scored = uniqueRanges.map((range) => {
+    const lineCount = range.endLine - range.startLine + 1;
+    const hitCount = hitsInsideRange(hits, range.startLine, range.endLine);
+    const sliceScore = hitCount * (lineCount >= 8 ? 1.25 : 1);
+    return {
+      ...range,
+      lineCount,
+      hitCount,
+      sliceScore,
+    };
+  });
+  // Gentle substantive preference: score desc, then reading order (startLine asc).
   scored.sort(
     (a, b) =>
-      b.hitCount - a.hitCount ||
-      a.endLine - a.startLine - (b.endLine - b.startLine) ||
-      a.startLine - b.startLine,
+      b.sliceScore - a.sliceScore ||
+      a.startLine - b.startLine ||
+      a.endLine - b.endLine,
   );
   const picked = scored.slice(0, MAX_SLICES_PER_FILE);
-  picked.sort((a, b) => a.startLine - b.startLine);
 
   return picked.map((range) => ({
     relPath: record.relPath,
     startLine: range.startLine,
     endLine: range.endLine,
     hitCount: range.hitCount,
+    sliceScore: range.sliceScore,
     text: lines.slice(range.startLine - 1, range.endLine).join('\n'),
   }));
 }
@@ -268,22 +412,56 @@ function stemWordsOf(relPath) {
   );
 }
 
-function findRelatedTests(records, scores, chosenFiles, keywords) {
-  const chosenSourceStems = chosenFiles
-    .filter((file) => !file.isTest)
-    .map((file) => new Set(stemWordsOf(file.relPath)));
+function meaningfulStemWords(relPath) {
+  return stemWordsOf(relPath).filter(
+    (word) => word.length >= 2 && !GENERIC_STEM_WORDS.has(word),
+  );
+}
+
+function wordsOverlap(word, keyword) {
+  if (!word || !keyword) return false;
+  if (word === keyword) return true;
+  if (word.includes(keyword)) return true;
+  return word.length >= 3 && keyword.includes(word);
+}
+
+function findRelatedTests(records, scores, chosenFiles, keywords, scanConfig = DEFAULT_SCAN) {
   const sourceStemWords = new Set();
-  for (const words of chosenSourceStems) {
-    for (const word of words) sourceStemWords.add(word);
+  for (const file of chosenFiles) {
+    if (file.isTest) continue;
+    for (const word of meaningfulStemWords(file.relPath)) {
+      sourceStemWords.add(word);
+    }
   }
+  const filteredQueryWords = keywords
+    .map((keyword) => String(keyword).toLowerCase())
+    .filter(
+      (keyword) => keyword.length >= 2 && !GENERIC_STEM_WORDS.has(keyword),
+    );
+  const queryWords =
+    filteredQueryWords.length > 0
+      ? filteredQueryWords
+      : keywords.map((keyword) => String(keyword).toLowerCase());
 
   const related = [];
   for (const record of records) {
     if (!record.isTest) continue;
-    const testStemWords = stemWordsOf(record.relPath);
-    const sharesStem = testStemWords.some((word) => sourceStemWords.has(word));
+    if (isExcludedSourcePath(record.relPath, scanConfig)) continue;
+    const testStemWords = meaningfulStemWords(record.relPath);
+    const sharesSourceStem = testStemWords.some((word) =>
+      sourceStemWords.has(word),
+    );
+    const sharesQueryWord = testStemWords.some((word) =>
+      queryWords.some((keyword) => wordsOverlap(word, keyword)),
+    );
     const score = scores.get(record.relPath) ?? 0;
-    if (score <= 0 && !sharesStem) continue;
+    if (
+      !sharesSourceStem &&
+      !sharesQueryWord &&
+      score < MIN_RELATED_TEST_SCORE
+    ) {
+      continue;
+    }
 
     const hits = collectHitLines(record.lines, keywords);
     const validBlocks = record.blocks.filter(
@@ -330,7 +508,7 @@ function findRelatedTests(records, scores, chosenFiles, keywords) {
       startLine,
       endLine,
       score,
-      sharesStem: sharesStem ? 1 : 0,
+      sharesStem: sharesSourceStem || sharesQueryWord ? 1 : 0,
     });
   }
 
@@ -437,13 +615,15 @@ function assembleText({
 }
 
 /**
- * Pure pack builder. Deterministic for identical input. Slice candidate order:
- * files ranked by score desc (shorter file then relPath tie-break), and within each
- * file slices in ascending reading order (startLine asc).
+ * Pure pack builder. Deterministic for identical input. Candidate slices are
+ * built from ranked files (score desc, shorter file then relPath tie-break).
+ * Primary files up to `maxFiles` are prioritized, then lower-ranked files up to
+ * `hardMaxFiles`; slices within each file are sorted by sliceScore desc then
+ * startLine asc, and packed greedily by whole slices within the hard budget.
  * @param {string} query
  * @param {Array<any>} fileEntries
  * @param {Map<string, any[]> | Record<string, any[]> | null | undefined} blocksByPath
- * @param {{ budgetTokens?: number, maxFiles?: number, testCommand?: string | null }} [options]
+ * @param {{ budgetTokens?: number, maxFiles?: number, hardMaxFiles?: number, testCommand?: string | null, scan?: any }} [options]
  * @returns {string}
  */
 export function buildPack(
@@ -459,41 +639,49 @@ export function buildPack(
   const maxFiles =
     Number.isInteger(options.maxFiles) && options.maxFiles >= 1
       ? options.maxFiles
-      : 6;
+      : DEFAULT_MAX_FILES;
+  const hardMaxFiles =
+    Number.isInteger(options.hardMaxFiles) && options.hardMaxFiles >= 1
+      ? options.hardMaxFiles
+      : DEFAULT_HARD_MAX_FILES;
+  const totalFileCap = Math.max(1, hardMaxFiles);
+  const scanConfig = options.scan ?? DEFAULT_SCAN;
   const testCommand = options.testCommand ?? null;
   const keywords = tokenizeQuery(query);
   const maxChars = Math.max(1, budgetTokens * 4);
 
-  const records = (Array.isArray(fileEntries) ? fileEntries : []).map((entry) => {
-    const relPath = String(entry.relPath);
-    const content = normalizeText(entry.content);
-    const lines = splitContentLines(content);
-    let blocks;
-    if (blocksByPath instanceof Map && blocksByPath.has(relPath)) {
-      blocks = blocksByPath.get(relPath);
-    } else if (
-      blocksByPath &&
-      !(blocksByPath instanceof Map) &&
-      Array.isArray(blocksByPath[relPath])
-    ) {
-      blocks = blocksByPath[relPath];
-    } else if (Array.isArray(entry.blocks)) {
-      blocks = entry.blocks;
-    } else {
-      blocks = extractBlocks(relPath, content);
-    }
-    return {
-      relPath,
-      content,
-      lines,
-      lineCount: Number.isFinite(entry.lineCount) ? entry.lineCount : lines.length,
-      isTest:
-        typeof entry.isTest === 'boolean'
-          ? entry.isTest
-          : isTestPath(relPath),
-      blocks: Array.isArray(blocks) ? blocks : [],
-    };
-  });
+  const records = (Array.isArray(fileEntries) ? fileEntries : [])
+    .map((entry) => {
+      const relPath = String(entry.relPath).replace(/\\/g, '/');
+      const content = normalizeText(entry.content);
+      const lines = splitContentLines(content);
+      let blocks;
+      if (blocksByPath instanceof Map && blocksByPath.has(relPath)) {
+        blocks = blocksByPath.get(relPath);
+      } else if (
+        blocksByPath &&
+        !(blocksByPath instanceof Map) &&
+        Array.isArray(blocksByPath[relPath])
+      ) {
+        blocks = blocksByPath[relPath];
+      } else if (Array.isArray(entry.blocks)) {
+        blocks = entry.blocks;
+      } else {
+        blocks = extractBlocks(relPath, content);
+      }
+      return {
+        relPath,
+        content,
+        lines,
+        lineCount: Number.isFinite(entry.lineCount) ? entry.lineCount : lines.length,
+        isTest:
+          typeof entry.isTest === 'boolean'
+            ? entry.isTest
+            : isTestPath(relPath, scanConfig.testPathPatterns),
+        blocks: Array.isArray(blocks) ? blocks : [],
+      };
+    })
+    .filter((record) => !isExcludedSourcePath(record.relPath, scanConfig));
 
   if (keywords.length === 0) {
     return buildCompactSummary(query, budgetTokens, 0);
@@ -511,7 +699,12 @@ export function buildPack(
   }
 
   const candidates = records
-    .filter((record) => (scores.get(record.relPath) ?? 0) > 0)
+    .filter((record) => {
+      const score = scores.get(record.relPath) ?? 0;
+      if (score <= 0) return false;
+      if (record.isTest && score < MIN_RELATED_TEST_SCORE) return false;
+      return true;
+    })
     .map((record) => ({ record, score: scores.get(record.relPath) ?? 0 }))
     .sort((a, b) => {
       if (a.score !== b.score) return b.score - a.score;
@@ -526,11 +719,20 @@ export function buildPack(
     });
 
   const totalCandidates = candidates.length;
-  const chosen = candidates.slice(0, maxFiles).map((item) => item.record);
 
   if (budgetTokens < 50) {
     return buildCompactSummary(query, budgetTokens, totalCandidates);
   }
+
+  // Primary files (up to maxFiles) are prioritized first, followed by the
+  // remaining lower-ranked files, with at most hardMaxFiles files total.
+  const primaryCount = Math.min(maxFiles, totalFileCap, candidates.length);
+  const selectedCount = Math.min(totalFileCap, candidates.length);
+  const selected = [
+    ...candidates.slice(0, primaryCount),
+    ...candidates.slice(primaryCount, selectedCount),
+  ];
+  const chosen = selected.map((item) => item.record);
 
   const units = [];
   for (const record of chosen) {
@@ -539,7 +741,13 @@ export function buildPack(
   }
   const totalSlices = units.length;
 
-  const relatedTests = findRelatedTests(records, scores, chosen, keywords);
+  const relatedTests = findRelatedTests(
+    records,
+    scores,
+    chosen,
+    keywords,
+    scanConfig,
+  );
 
   const headerPlaceholder = buildHeader(query, budgetTokens, 0, totalCandidates);
   if (headerPlaceholder.length > maxChars) {
@@ -651,6 +859,7 @@ export function buildPack(
  *   query: string,
  *   budgetTokens?: number | null,
  *   maxFiles?: number | null,
+ *   hardMaxFiles?: number | null,
  *   out?: (text: string) => void,
  *   err?: (text: string) => void
  * }} options
@@ -661,6 +870,7 @@ export function packCommand({
   query,
   budgetTokens = null,
   maxFiles = null,
+  hardMaxFiles = null,
   out = defaultOut,
   err = defaultErr,
 }) {
@@ -680,6 +890,10 @@ export function packCommand({
     Number.isInteger(maxFiles) && maxFiles >= 1
       ? maxFiles
       : config.tokenBudget.packMaxFiles;
+  const effectiveHardMaxFiles =
+    Number.isInteger(hardMaxFiles) && hardMaxFiles >= 1
+      ? hardMaxFiles
+      : DEFAULT_HARD_MAX_FILES;
 
   const blocksByPath = new Map();
   for (const file of files) {
@@ -689,7 +903,9 @@ export function packCommand({
   const text = buildPack(trimmedQuery, files, blocksByPath, {
     budgetTokens: effectiveBudget,
     maxFiles: effectiveMaxFiles,
+    hardMaxFiles: effectiveHardMaxFiles,
     testCommand: config.test.command,
+    scan: config.scan,
   });
   out(text);
   return 0;

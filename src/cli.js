@@ -8,7 +8,7 @@ import { readCommand } from './commands/read.js';
 import { mapCommand } from './commands/map.js';
 import { packCommand } from './commands/pack.js';
 
-const HELP_TEXT = `or4nge 0.1.0 — compact context for AI coding agents
+const HELP_TEXT = `or4nge 0.2.0 — compact context for AI coding agents
 
 Usage:
   or4nge [global options] <command> [options]
@@ -39,7 +39,8 @@ Options:
          --full            Force full content, ignoring snapshot and line limit
   map:   --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 1500)
   pack:  --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 12000)
-         --max-files <m>      Max source files to draw slices from (default: 6)
+         --max-files <m>      Primary ranked files to prefer (default from .or4nge.json: 10)
+         --hard-max-files <h> Max files total contributing slices (default: 16)
 
 Notes:
   .or4nge.json is a normal project config (commit it or ignore it as you prefer).
@@ -237,6 +238,7 @@ function parsePackArgs(args) {
   const positionals = [];
   let budgetTokens = null;
   let maxFiles = null;
+  let hardMaxFiles = null;
   let help = false;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -259,13 +261,30 @@ function parsePackArgs(args) {
       maxFiles = parsePositiveInt(value, '--max-files');
       continue;
     }
+    if (arg === '--hard-max-files' || arg.startsWith('--hard-max-files=')) {
+      const value =
+        arg === '--hard-max-files'
+          ? args[++i]
+          : arg.slice('--hard-max-files='.length);
+      if (value === undefined) {
+        throw new Error('Missing value for --hard-max-files');
+      }
+      hardMaxFiles = parsePositiveInt(value, '--hard-max-files');
+      continue;
+    }
     if (arg.startsWith('-') && arg !== '-') {
       throw new Error(`Unknown option for pack: ${arg}`);
     }
     positionals.push(arg);
   }
 
-  return { help, query: positionals.join(' '), budgetTokens, maxFiles };
+  return {
+    help,
+    query: positionals.join(' '),
+    budgetTokens,
+    maxFiles,
+    hardMaxFiles,
+  };
 }
 
 function parseReadArgs(args) {
@@ -445,6 +464,7 @@ export async function main(argv = process.argv.slice(2)) {
         query: parsed.query,
         budgetTokens: parsed.budgetTokens,
         maxFiles: parsed.maxFiles,
+        hardMaxFiles: parsed.hardMaxFiles,
       });
     }
 

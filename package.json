@@ -1,6 +1,6 @@
 {
   "name": "or4nge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency CLI that saves LLM agent tokens with compact command summaries and diff-based file reads.",
   "type": "module",
   "license": "MIT",

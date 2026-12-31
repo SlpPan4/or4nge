@@ -152,6 +152,38 @@ function isTestPath(relPath, testPathPatterns = DEFAULT_SCAN.testPathPatterns) {
 }
 
 /**
+ * Check whether a POSIX relative path should be excluded from scanning/packing.
+ * Matches ignoreDirs against directory segments anywhere in the tree and
+ * excludePathParts as lowercased path substrings (e.g. design/, zip_extracted/).
+ * @param {string} relPath
+ * @param {any} [scanConfig]
+ * @returns {boolean}
+ */
+export function isExcludedSourcePath(relPath, scanConfig = DEFAULT_SCAN) {
+  const config = scanConfig || DEFAULT_SCAN;
+  const posix = String(relPath ?? '').replace(/\\/g, '/').toLowerCase();
+
+  const excludeParts = (
+    Array.isArray(config.excludePathParts)
+      ? config.excludePathParts
+      : DEFAULT_SCAN.excludePathParts
+  )
+    .map((part) => String(part).toLowerCase())
+    .filter((part) => part.length > 0);
+  if (excludeParts.some((part) => posix.includes(part))) return true;
+
+  const ignoreDirs = new Set(
+    (Array.isArray(config.ignoreDirs)
+      ? config.ignoreDirs
+      : DEFAULT_SCAN.ignoreDirs
+    ).map((dir) => String(dir).toLowerCase()),
+  );
+  const segments = posix.split('/').filter((segment) => segment.length > 0);
+  // The last segment is a file name; only directory segments are compared.
+  return segments.slice(0, -1).some((segment) => ignoreDirs.has(segment));
+}
+
+/**
  * Recursively walk source files under cwd. Skips ignored dirs, hidden symlinks and
  * files >= 300 KB. Returns deterministic alphabetical ordering by POSIX relPath.
  * @param {string} cwd
@@ -164,7 +196,7 @@ export function walkSourceFiles(cwd, config) {
     (Array.isArray(scanConfig.ignoreDirs)
       ? scanConfig.ignoreDirs
       : DEFAULT_SCAN.ignoreDirs
-    ).map((dir) => String(dir)),
+    ).map((dir) => String(dir).toLowerCase()),
   );
   const sourceExtensions = new Set(
     (Array.isArray(scanConfig.sourceExtensions)
@@ -198,8 +230,9 @@ export function walkSourceFiles(cwd, config) {
       if (stat.isSymbolicLink()) continue;
 
       if (stat.isDirectory()) {
-        if (entry.name === '.git') continue;
-        if (ignoreDirs.has(entry.name)) continue;
+        const lowerName = entry.name.toLowerCase();
+        if (lowerName === '.git') continue;
+        if (ignoreDirs.has(lowerName)) continue;
         walk(absPath);
         continue;
       }
@@ -209,6 +242,9 @@ export function walkSourceFiles(cwd, config) {
       const ext = path.extname(entry.name).toLowerCase();
       if (!sourceExtensions.has(ext)) continue;
 
+      const relPath = path.relative(cwd, absPath).split(path.sep).join('/');
+      if (isExcludedSourcePath(relPath, scanConfig)) continue;
+
       let content;
       try {
         content = fs.readFileSync(absPath, 'utf8');
@@ -216,7 +252,6 @@ export function walkSourceFiles(cwd, config) {
         continue;
       }
       const normalized = normalizeText(content);
-      const relPath = path.relative(cwd, absPath).split(path.sep).join('/');
       results.push({
         relPath,
         absPath,
@@ -393,6 +428,51 @@ function findMatchingBrace(masked, openIndex) {
   return -1;
 }
 
+function precedingNonWhitespaceChar(text, index) {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const ch = text[i];
+    if (ch !== ' ' && ch !== '\t' && ch !== '\r' && ch !== '\n') return ch;
+  }
+  return '';
+}
+
+/**
+ * Find the opening brace of a declaration body, skipping braces nested inside
+ * parameter/type parens (e.g. destructured props `function Foo({ a }) {`) and
+ * TypeScript return-type object literals (`): { a: number } {`).
+ */
+function findDeclarationBodyBrace(masked, startIndex, maxLookahead = 1200) {
+  const limit = Math.min(masked.length, startIndex + maxLookahead);
+  let parenDepth = 0;
+  let bracketDepth = 0;
+
+  for (let i = startIndex; i < limit; i += 1) {
+    const ch = masked[i];
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    } else if (ch === '{') {
+      if (parenDepth > 0 || bracketDepth > 0) continue;
+      const prev = precedingNonWhitespaceChar(masked, i);
+      if (prev === ':') {
+        const closeIndex = findMatchingBrace(masked, i);
+        if (closeIndex === -1) return -1;
+        i = closeIndex;
+        continue;
+      }
+      return i;
+    } else if (ch === ';' && parenDepth === 0 && bracketDepth === 0) {
+      return -1;
+    }
+  }
+  return -1;
+}
+
 const TYPE_RE =
   /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:(?:public|private|protected|internal|static|final|sealed|partial)\s+)*(class|interface|record|struct|enum)\s+([A-Za-z_$][\w$]*)/;
 const FUNCTION_RE = /\b(?:async\s+)?function\s*\*?\s+([A-Za-z_$][\w$]*)\s*\(/;
@@ -421,38 +501,13 @@ function extractCFamilyBlocks(text, lines) {
   function addBlock(name, startLine, kind, lineIndex) {
     if (!name || CONTROL_WORDS.has(name)) return;
     const lineStart = lineStarts[lineIndex] ?? 0;
-    const windowEnd = Math.min(masked.length, lineStart + 400);
-    const windowText = masked.slice(lineStart, windowEnd);
+    const openIndex = findDeclarationBodyBrace(masked, lineStart);
+    if (openIndex === -1) return;
 
-    let openIndex = -1;
-    let semicolonIndex = -1;
-    for (let i = 0; i < windowText.length; i += 1) {
-      const ch = windowText[i];
-      if (ch === '{') {
-        openIndex = lineStart + i;
-        break;
-      }
-      if (ch === ';') {
-        semicolonIndex = lineStart + i;
-        break;
-      }
-    }
+    const closeIndex = findMatchingBrace(masked, openIndex);
+    if (closeIndex === -1) return;
 
-    let endLine;
-    if (openIndex !== -1) {
-      const closeIndex = findMatchingBrace(masked, openIndex);
-      if (closeIndex === -1) {
-        endLine = lines.length;
-      } else {
-        endLine = lineAt(closeIndex);
-      }
-    } else if (semicolonIndex !== -1) {
-      endLine = lineAt(semicolonIndex);
-    } else {
-      // Expression-bodied declaration without a brace/semicolon in the window.
-      endLine = startLine;
-    }
-
+    const endLine = lineAt(closeIndex);
     if (endLine < startLine) return;
     if (endLine - startLine + 1 > MAX_BLOCK_LINES) return;
     blocks.push({ name, startLine, endLine, kind });

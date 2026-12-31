@@ -8,6 +8,7 @@ import {
   scoreFile,
   walkSourceFiles,
   isTestPath,
+  isExcludedSourcePath,
 } from '../src/scan.js';
 import { DEFAULT_CONFIG } from '../src/config.js';
 import { makeTempDir, cleanupDir, writeFile } from '../test-utils/helpers.js';
@@ -193,4 +194,31 @@ test('walkSourceFiles sorts relPath, classifies tests and ignores ignored dirs',
   assert.equal(files.find((file) => file.relPath === 'src/a.ts').isTest, false);
   assert.equal(isTestPath('tests/FooTests.cs'), true);
   assert.equal(isTestPath('src/foo.js'), false);
+});
+
+test('walkSourceFiles excludes design archives, nested dist/build and node_modules', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  writeFile(dir, 'src/keep.ts', 'export const keep = 1;\n');
+  writeFile(
+    dir,
+    'Front/Admin-panel/admin-panel/design/zip_extracted/src/pages/StratsPage.tsx',
+    'export const StratsPage = () => strats;\n',
+  );
+  writeFile(dir, 'Front/design/StratsMock.tsx', 'export const mock = strats;\n');
+  writeFile(dir, 'foo/dist/bar.js', 'export const bar = strats;\n');
+  writeFile(dir, 'foo/build/baz.js', 'export const baz = strats;\n');
+  writeFile(dir, 'pkg/node_modules/x.js', 'export const x = strats;\n');
+
+  const files = walkSourceFiles(dir, DEFAULT_CONFIG);
+  assert.deepEqual(
+    files.map((file) => file.relPath),
+    ['src/keep.ts'],
+  );
+  assert.equal(isExcludedSourcePath('foo/dist/bar.js', DEFAULT_CONFIG.scan), true);
+  assert.equal(
+    isExcludedSourcePath('Front/design/zip_extracted/src/pages/StratsPage.tsx', DEFAULT_CONFIG.scan),
+    true,
+  );
+  assert.equal(isExcludedSourcePath('src/designHelpers.ts', DEFAULT_CONFIG.scan), false);
 });

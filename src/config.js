@@ -6,7 +6,7 @@ export const DEFAULT_TOKEN_BUDGET = Object.freeze({
   readMaxLines: 400,
   mapBudgetTokens: 1500,
   packBudgetTokens: 12000,
-  packMaxFiles: 6,
+  packMaxFiles: 10,
 });
 
 export const DEFAULT_SCAN = Object.freeze({
@@ -43,6 +43,12 @@ export const DEFAULT_SCAN = Object.freeze({
     '__tests__',
     'e2e',
   ]),
+  excludePathParts: Object.freeze([
+    'design/',
+    'zip_extracted/',
+    'storybook-static/',
+    '.storybook-static/',
+  ]),
 });
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -64,6 +70,7 @@ export function defaultConfig() {
       ignoreDirs: [...DEFAULT_SCAN.ignoreDirs],
       sourceExtensions: [...DEFAULT_SCAN.sourceExtensions],
       testPathPatterns: [...DEFAULT_SCAN.testPathPatterns],
+      excludePathParts: [...DEFAULT_SCAN.excludePathParts],
     },
   };
 }
@@ -133,6 +140,10 @@ export function normalizeConfig(raw) {
     config.scan.testPathPatterns = stringArrayOr(
       scan.testPathPatterns,
       DEFAULT_SCAN.testPathPatterns,
+    );
+    config.scan.excludePathParts = stringArrayOr(
+      scan.excludePathParts,
+      DEFAULT_SCAN.excludePathParts,
     );
   }
 

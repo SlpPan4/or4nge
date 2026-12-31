@@ -15,7 +15,7 @@ test('help and version output work', () => {
 
   const version = runCli(['--version']);
   assert.equal(version.status, 0);
-  assert.equal(version.stdout.trim(), '0.1.0');
+  assert.equal(version.stdout.trim(), '0.2.0');
 });
 
 test('global -C / --dir works anywhere in argv and unknown commands fail cleanly', (t) => {

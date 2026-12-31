@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildPack } from '../src/commands/pack.js';
+import { maskCode } from '../src/scan.js';
 import { loadConfig } from '../src/config.js';
 import { estimateTokens } from '../src/tokens.js';
 import { makeTempDir, cleanupDir, writeFile, runCli } from '../test-utils/helpers.js';
@@ -139,9 +140,24 @@ function parseSlices(output, contents) {
         `${relPath} lines ${startLine}-${endLine} must match real file lines`,
       );
     }
-    slices.push({ relPath, startLine, endLine, lineCount: body.length });
+    slices.push({
+      relPath,
+      startLine,
+      endLine,
+      lineCount: body.length,
+      body: body.join('\n'),
+    });
   }
   return slices;
+}
+
+function braceBalance(text) {
+  let balance = 0;
+  for (const ch of maskCode(text)) {
+    if (ch === '{') balance += 1;
+    else if (ch === '}') balance -= 1;
+  }
+  return balance;
 }
 
 test('buildPack ranks relevant snapshot/diff files ahead of irrelevant pizza files', () => {
@@ -307,7 +323,7 @@ test('loadConfig merges Stage 2 defaults without losing old custom fields', (t) 
   assert.equal(config.tokenBudget.readMaxLines, 400);
   assert.equal(config.tokenBudget.mapBudgetTokens, 1500);
   assert.equal(config.tokenBudget.packBudgetTokens, 12000);
-  assert.equal(config.tokenBudget.packMaxFiles, 6);
+  assert.equal(config.tokenBudget.packMaxFiles, 10);
   assert.ok(config.scan.ignoreDirs.includes('.or4nge'));
   assert.ok(config.scan.ignoreDirs.includes('packages') === false);
   assert.deepEqual(config.scan.testPathPatterns, [
@@ -316,6 +332,12 @@ test('loadConfig merges Stage 2 defaults without losing old custom fields', (t) 
     'integrationtests',
     '__tests__',
     'e2e',
+  ]);
+  assert.deepEqual(config.scan.excludePathParts, [
+    'design/',
+    'zip_extracted/',
+    'storybook-static/',
+    '.storybook-static/',
   ]);
   assert.equal(config.test.command, 'npm test');
 });
@@ -371,4 +393,292 @@ test('CLI map and pack work end-to-end and remain read-only', (t) => {
   assert.ok(estimateTokens(unquoted.stdout) <= 1000);
 
   assert.equal(fs.existsSync(path.join(dir, '.or4nge')), false);
+});
+
+test('pack excludes design archives, nested dist and weakly related tests', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  const source = [
+    'public class StratsController',
+    '{',
+    '    public string GetStrats()',
+    '    {',
+    '        var strats = "strats";',
+    '        var again = strats + "strats";',
+    '        return again;',
+    '    }',
+    '}',
+  ].join('\n');
+  const designPage = Array.from(
+    { length: 40 },
+    (_, i) => `export const mock${i} = "strats strats strats ${i}";`,
+  ).join('\n');
+  const genuineTest = [
+    'public class StratsControllerTests',
+    '{',
+    '    public void HandlesStrats()',
+    '    {',
+    '        var controller = new StratsController();',
+    '        var strats = controller.GetStrats();',
+    '        Assert.NotNull(strats);',
+    '        Assert.True(strats.Length > 0);',
+    '    }',
+    '}',
+  ].join('\n');
+  const weakTest = [
+    'public class AdminMapsControllerTests',
+    '{',
+    '    public void Works()',
+    '    {',
+    '        // unrelated integration mentions strats once',
+    '        var ok = true;',
+    '        Assert.True(ok);',
+    '    }',
+    '}',
+  ].join('\n');
+
+  writeFile(dir, 'src/StratsController.cs', source);
+  writeFile(
+    dir,
+    'Front/Admin-panel/admin-panel/design/zip_extracted/src/pages/StratsPage.tsx',
+    designPage,
+  );
+  writeFile(
+    dir,
+    'Front/Admin-panel/admin-panel/design/zip_extracted/tests/StratsPage.spec.tsx',
+    `test('strats mockup', () => {\n${designPage}\n});\n`,
+  );
+  writeFile(dir, 'foo/dist/strats.js', designPage);
+  writeFile(dir, 'tests/StratsControllerTests.cs', genuineTest);
+  writeFile(dir, 'tests/AdminMapsControllerTests.cs', weakTest);
+
+  const result = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--budget-tokens',
+    '4000',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes('### src/StratsController.cs lines'));
+  const relatedStart = result.stdout.indexOf('Related tests:');
+  const runTestsStart = result.stdout.indexOf('Run tests:', relatedStart);
+  assert.ok(relatedStart >= 0 && runTestsStart > relatedStart);
+  const relatedSection = result.stdout.slice(relatedStart, runTestsStart);
+  assert.ok(relatedSection.includes('tests/StratsControllerTests.cs'));
+  assert.ok(!relatedSection.includes('AdminMapsControllerTests.cs'));
+  assert.ok(!result.stdout.includes('AdminMapsControllerTests.cs'));
+  assert.ok(!result.stdout.includes('design/'));
+  assert.ok(!result.stdout.includes('zip_extracted/'));
+  assert.ok(!result.stdout.includes('foo/dist'));
+  assert.ok(!result.stdout.includes('StratsPage.spec.tsx'));
+  assert.ok(estimateTokens(result.stdout) <= 4000);
+  assert.ok(result.stdout.length <= 4000 * 4);
+
+  const direct = buildPack(
+    'strats',
+    [
+      {
+        relPath: 'Front/design/zip_extracted/StratsPage.tsx',
+        content: designPage,
+      },
+      { relPath: 'src/StratsController.cs', content: source },
+    ],
+    null,
+    { budgetTokens: 2000 },
+  );
+  assert.ok(direct.includes('src/StratsController.cs'));
+  assert.ok(!direct.includes('design/'));
+  assert.ok(!direct.includes('zip_extracted/'));
+});
+
+test('pack emits complete multi-line TS component blocks instead of 1-line signature stubs', () => {
+  const bodyLines = Array.from(
+    { length: 60 },
+    (_, i) => `  const stratsValue${i} = strats[${i}];`,
+  );
+  const content = [
+    'export default function StratsPage({',
+    '  onToast,',
+    '  onView,',
+    '}: Props) {',
+    ...bodyLines,
+    '}',
+  ].join('\n');
+  const relPath = 'src/pages/StratsPage.tsx';
+  const contents = new Map([[relPath, content]]);
+  const output = buildPack(
+    'strats',
+    [{ relPath, content }],
+    null,
+    { budgetTokens: 4000, testCommand: 'npm test' },
+  );
+  assert.ok(estimateTokens(output) <= 4000);
+  assert.ok(output.length <= 4000 * 4);
+  const slices = parseSlices(output, contents);
+  assert.ok(slices.length > 0);
+  for (const slice of slices) {
+    assert.ok(slice.lineCount > 1, 'must not emit a 1-line stub');
+  }
+  const full = slices.find(
+    (slice) => slice.startLine === 1 && slice.endLine === 65,
+  );
+  assert.ok(full, `expected full function slice, got: ${JSON.stringify(slices)}`);
+  assert.ok(full.body.includes('export default function StratsPage({'));
+  assert.ok(full.body.trimEnd().endsWith('}'));
+  assert.equal(braceBalance(full.body), 0);
+});
+
+test('pack guards against orphan 1-line call-sites and keeps fallback windows >= 15 lines', () => {
+  const declaredLines = Array.from(
+    { length: 140 },
+    (_, i) => `const padding${i} = ${i};`,
+  );
+  declaredLines[9] = 'function loadStrats() {';
+  declaredLines[10] = '  return [];';
+  declaredLines[11] = '}';
+  declaredLines[119] = 'loadStrats();';
+  const declaredContent = declaredLines.join('\n');
+  const declaredRel = 'src/declared.js';
+  const declaredOutput = buildPack(
+    'loadStrats',
+    [{ relPath: declaredRel, content: declaredContent }],
+    null,
+    { budgetTokens: 3000 },
+  );
+  const declaredSlices = parseSlices(
+    declaredOutput,
+    new Map([[declaredRel, declaredContent]]),
+  );
+  assert.ok(declaredSlices.some((slice) => slice.startLine === 10 && slice.endLine === 12));
+  for (const slice of declaredSlices) {
+    assert.ok(
+      !(slice.startLine === 120 && slice.endLine === 120),
+      'bare call-site line must never be a 1-line slice',
+    );
+    assert.ok(
+      !(slice.lineCount === 1 && slice.body.includes('loadStrats()')),
+      'no 1-line call-site stub allowed',
+    );
+  }
+
+  const fallbackLines = Array.from(
+    { length: 60 },
+    (_, i) => `const filler${i} = ${i};`,
+  );
+  fallbackLines[29] = 'loadStrats();';
+  const fallbackContent = fallbackLines.join('\n');
+  const fallbackRel = 'src/orphan-call.js';
+  const fallbackOutput = buildPack(
+    'loadStrats',
+    [{ relPath: fallbackRel, content: fallbackContent }],
+    null,
+    { budgetTokens: 3000 },
+  );
+  const fallbackSlices = parseSlices(
+    fallbackOutput,
+    new Map([[fallbackRel, fallbackContent]]),
+  );
+  assert.ok(fallbackSlices.length > 0);
+  for (const slice of fallbackSlices) {
+    assert.ok(
+      slice.lineCount >= 15,
+      `fallback window must be >= 15 lines, got ${slice.lineCount}`,
+    );
+    assert.ok(
+      !(slice.lineCount === 1 && slice.body.trim() === 'loadStrats();'),
+      'orphan call-site must not become a 1-line slice',
+    );
+  }
+  assert.ok(fallbackSlices.some((slice) => slice.body.includes('loadStrats();')));
+});
+
+test('pack emits >= 20-line context windows for blocks larger than 120 lines', () => {
+  const lines = Array.from(
+    { length: 200 },
+    (_, i) => `  const value${i} = ${i};`,
+  );
+  lines[0] = 'export function hugeHandler(input) {';
+  lines[39] = '  const snapshotA = input;';
+  lines[149] = '  const snapshotB = input;';
+  lines[199] = '}';
+  const content = lines.join('\n');
+  const relPath = 'src/huge.js';
+  const output = buildPack(
+    'snapshot',
+    [{ relPath, content }],
+    null,
+    { budgetTokens: 5000 },
+  );
+  const slices = parseSlices(output, new Map([[relPath, content]]));
+  assert.ok(slices.length >= 2);
+  for (const slice of slices) {
+    assert.ok(slice.lineCount >= 20, `expected >= 20 lines, got ${slice.lineCount}`);
+    assert.ok(slice.lineCount <= 120);
+    assert.ok(
+      !(slice.lineCount === 1 && slice.body.includes('hugeHandler')),
+      'must not emit a signature-only fragment',
+    );
+  }
+});
+
+test('pack adaptively fills the budget across more than 6 files and reports truthful counts', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  const contents = new Map();
+  for (let i = 0; i < 14; i += 1) {
+    const relPath = `src/snapshotFeature${String(i).padStart(2, '0')}.js`;
+    const content = [
+      `export function snapshotFeature${i}(input) {`,
+      `  // snapshot helper ${i}`,
+      '  const snapshot = input;',
+      '  if (!snapshot) {',
+      '    return null;',
+      '  }',
+      '  const first = snapshot.first;',
+      '  const second = snapshot.second;',
+      '  if (first === second) {',
+      '    return first;',
+      '  }',
+      '  const combined = first + second;',
+      '  const ready = combined !== null;',
+      '  return ready ? combined : null;',
+      '}',
+    ].join('\n');
+    contents.set(relPath, content);
+    writeFile(dir, relPath, content);
+  }
+
+  const result = runCli([
+    'pack',
+    'snapshot',
+    '--dir',
+    dir,
+    '--budget-tokens',
+    '4000',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(estimateTokens(result.stdout) <= 4000);
+  assert.ok(result.stdout.length <= 4000 * 4);
+
+  const headerMatch = /files shown: (\d+)\/(\d+)\)/.exec(result.stdout);
+  assert.ok(headerMatch, 'header must report files shown');
+  const filesShown = Number(headerMatch[1]);
+  const distinctFiles = new Set(
+    [...result.stdout.matchAll(/^### (.+) lines \d+-\d+$/gm)].map(
+      (match) => match[1],
+    ),
+  );
+  assert.equal(filesShown, distinctFiles.size, 'header file count must be truthful');
+  assert.ok(filesShown > 6, `expected more than 6 files, got ${filesShown}`);
+  assert.ok(filesShown <= 14);
+  assert.ok(distinctFiles.size > 6);
+
+  const footerMatch = /Slices included: (\d+)\/(\d+)/.exec(result.stdout);
+  assert.ok(footerMatch, 'footer must report slice counts');
+  const includedSlices = Number(footerMatch[1]);
+  const totalSlices = Number(footerMatch[2]);
+  assert.ok(totalSlices >= includedSlices);
+  assert.equal(includedSlices, parseSlices(result.stdout, contents).length);
 });

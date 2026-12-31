@@ -26,7 +26,13 @@ test('init detects nested .sln, ignores node_modules, and writes config + .or4ng
   assert.equal(config.tokenBudget.readMaxLines, 400);
   assert.equal(config.tokenBudget.mapBudgetTokens, 1500);
   assert.equal(config.tokenBudget.packBudgetTokens, 12000);
-  assert.equal(config.tokenBudget.packMaxFiles, 6);
+  assert.equal(config.tokenBudget.packMaxFiles, 10);
+  assert.deepEqual(config.scan.excludePathParts, [
+    'design/',
+    'zip_extracted/',
+    'storybook-static/',
+    '.storybook-static/',
+  ]);
   assert.deepEqual(config.scan.ignoreDirs, [
     'node_modules',
     '.git',
