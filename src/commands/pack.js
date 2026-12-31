@@ -9,6 +9,7 @@ import {
   splitIdentifierWords,
   isTestPath,
   isExcludedSourcePath,
+  isPathIncluded,
   maskCode,
 } from '../scan.js';
 import { estimateTokens } from '../tokens.js';
@@ -623,7 +624,7 @@ function assembleText({
  * @param {string} query
  * @param {Array<any>} fileEntries
  * @param {Map<string, any[]> | Record<string, any[]> | null | undefined} blocksByPath
- * @param {{ budgetTokens?: number, maxFiles?: number, hardMaxFiles?: number, testCommand?: string | null, scan?: any }} [options]
+ * @param {{ budgetTokens?: number, maxFiles?: number, hardMaxFiles?: number, testCommand?: string | null, scan?: any, onlyPaths?: string[], excludePaths?: string[] }} [options]
  * @returns {string}
  */
 export function buildPack(
@@ -646,6 +647,14 @@ export function buildPack(
       : DEFAULT_HARD_MAX_FILES;
   const totalFileCap = Math.max(1, hardMaxFiles);
   const scanConfig = options.scan ?? DEFAULT_SCAN;
+  const onlyPaths = Array.isArray(options.onlyPaths) ? options.onlyPaths : [];
+  const configExcludePaths = Array.isArray(scanConfig.excludePaths)
+    ? scanConfig.excludePaths
+    : [];
+  const cliExcludePaths = Array.isArray(options.excludePaths)
+    ? options.excludePaths
+    : [];
+  const effectiveExcludePaths = [...configExcludePaths, ...cliExcludePaths];
   const testCommand = options.testCommand ?? null;
   const keywords = tokenizeQuery(query);
   const maxChars = Math.max(1, budgetTokens * 4);
@@ -681,7 +690,14 @@ export function buildPack(
         blocks: Array.isArray(blocks) ? blocks : [],
       };
     })
-    .filter((record) => !isExcludedSourcePath(record.relPath, scanConfig));
+    .filter(
+      (record) =>
+        !isExcludedSourcePath(record.relPath, scanConfig) &&
+        isPathIncluded(record.relPath, {
+          onlyPaths,
+          excludePaths: effectiveExcludePaths,
+        }),
+    );
 
   if (keywords.length === 0) {
     return buildCompactSummary(query, budgetTokens, 0);
@@ -860,6 +876,8 @@ export function buildPack(
  *   budgetTokens?: number | null,
  *   maxFiles?: number | null,
  *   hardMaxFiles?: number | null,
+ *   onlyPaths?: string[],
+ *   excludePaths?: string[],
  *   out?: (text: string) => void,
  *   err?: (text: string) => void
  * }} options
@@ -871,6 +889,8 @@ export function packCommand({
   budgetTokens = null,
   maxFiles = null,
   hardMaxFiles = null,
+  onlyPaths = [],
+  excludePaths = [],
   out = defaultOut,
   err = defaultErr,
 }) {
@@ -881,7 +901,7 @@ export function packCommand({
   }
 
   const config = loadConfig(cwd);
-  const files = walkSourceFiles(cwd, config);
+  const files = walkSourceFiles(cwd, config, { onlyPaths, excludePaths });
   const effectiveBudget =
     Number.isInteger(budgetTokens) && budgetTokens >= 1
       ? budgetTokens
@@ -906,6 +926,8 @@ export function packCommand({
     hardMaxFiles: effectiveHardMaxFiles,
     testCommand: config.test.command,
     scan: config.scan,
+    onlyPaths,
+    excludePaths,
   });
   out(text);
   return 0;

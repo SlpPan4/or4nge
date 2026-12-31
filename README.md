@@ -46,6 +46,7 @@ Every command accepts the global `-C <path>` / `--dir <path>` option (similar to
 ```bash
 node bin/or4nge.js init [--force]
 node bin/or4nge.js init --remove
+node bin/or4nge.js init --exclude Front/Discord --exclude Front/Telegram
 ```
 
 Normal `init`:
@@ -70,7 +71,10 @@ Normal `init`:
   files keep CRLF line endings. If markers are corrupted/incomplete, `AGENTS.md` is left
   untouched with a warning.
 - Without `--force`, an existing `.or4nge.json` is left untouched. `--force` regenerates it
-  (the `AGENTS.md` block is still upserted).
+  (the `AGENTS.md` block is still upserted). If `--exclude` flags are explicitly passed
+  without `--force`, only `scan.excludePaths` is merged (unique normalized entries) into the
+  existing config and written back, preserving all other user settings; without `--exclude`
+  the existing config file stays byte-for-byte unchanged.
 
 `.or4nge.json` is a normal project config: commit it or add it to your local ignore as you
 prefer. The `.or4nge/` cache directory is self-ignored via its own `.or4nge/.gitignore`.
@@ -214,6 +218,36 @@ node bin/or4nge.js pack snapshot diff reading --budget-tokens 2000 --max-files 4
   bottom first, then lowest-priority slices, then footer detail. `pack` is read-only and
   never writes cache files.
 
+### Scoping & excluding folders (`--in`, `--exclude`, `scan.excludePaths`)
+
+Use scoped searches to keep monorepos focused and avoid unrelated sub-projects:
+
+```bash
+node bin/or4nge.js pack strats --in Back/MapifyBackend
+node bin/or4nge.js pack strats --exclude Front/Discord --exclude Front/Telegram
+node bin/or4nge.js map --in Back --budget-tokens 800
+node bin/or4nge.js init --exclude Front/Discord
+```
+
+- `--in <path>` restricts `pack` and `map` (including related tests) to files under that
+  directory subtree or exact file. Flags are repeatable and accept comma-separated lists
+  (`--in Back,Front/Mapify-pwa`). Each `--in` path must exist inside the project; missing
+  paths and traversal outside the project exit with code 1 and an error on stderr.
+- `--exclude <path>` skips a folder/path for that call only; repeatable and comma-separated.
+  CLI excludes are merged with persistent `scan.excludePaths` from `.or4nge.json` (never
+  replacing them), so one-off flags cannot accidentally un-exclude project exclusions.
+- `init --exclude <path>` persists normalized entries in `.or4nge.json` under
+  `scan.excludePaths` (`\` becomes `/`, leading `./` and trailing `/` are stripped; empty or
+  `.` entries are ignored with a warning). On an existing config without `--force`, new
+  unique entries are merged into `scan.excludePaths` while preserving all other settings.
+- Matching is case-insensitive for cross-platform consistency (Windows/Linux/macOS).
+  Exclusions use complete path-segment boundaries: `--exclude Discord` excludes
+  `Front/Discord/...` and `Front/Discord`, but not `Front/MyDiscord/a.js` or
+  `src/discord-client-log.js`.
+- `map` prints a `Scope: --in ...` header line when scoped, and directory counts, file lists
+  and totals reflect active `--in`/`--exclude` filters. Built-in design archive exclusions
+  (`scan.excludePathParts`) and ignored directory names still apply.
+
 **Honest heuristic limitations (Stage 2):** symbol/block extraction is a **heuristic source
 slicer**, not a compiler AST. It uses declaration regexes plus a string/comment mask and
 brace matching for C-family/JS/TS/C# files, indentation blocks for Python, and line-window
@@ -241,13 +275,16 @@ with `or4nge read <file> --lines A-B`.
     "ignoreDirs": ["node_modules", ".git", "bin", "obj", "dist", "build", ".next", ".nuxt", ".or4nge", "coverage", ".venv", "venv", "__pycache__"],
     "sourceExtensions": [".cs", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".py"],
     "testPathPatterns": ["test", "tests", "integrationtests", "__tests__", "e2e"],
-    "excludePathParts": ["design/", "zip_extracted/", "storybook-static/", ".storybook-static/"]
+    "excludePathParts": ["design/", "zip_extracted/", "storybook-static/", ".storybook-static/"],
+    "excludePaths": []
   }
 }
 ```
 
 Existing configs missing newer fields keep their custom values and receive the new defaults
-at load time (including `tokenBudget.packMaxFiles` and `scan.excludePathParts`). Token budgets are approximate (`Math.ceil(chars / 4)`), with the
+at load time (including `tokenBudget.packMaxFiles`, `scan.excludePathParts`, and
+`scan.excludePaths: []`). Non-array or non-string `scan.excludePaths` values are ignored
+safely. Token budgets are approximate (`Math.ceil(chars / 4)`), with the
 hard character cap (`budgetTokens * 4`) as a safety guarantee.
 
 ## Cache location

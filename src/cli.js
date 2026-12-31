@@ -7,6 +7,7 @@ import { runCommand } from './commands/run.js';
 import { readCommand } from './commands/read.js';
 import { mapCommand } from './commands/map.js';
 import { packCommand } from './commands/pack.js';
+import { normalizePathEntry } from './scan.js';
 
 const HELP_TEXT = `or4nge 0.2.0 — compact context for AI coding agents
 
@@ -31,6 +32,7 @@ Global options:
 Options:
   init:  --force     Regenerate .or4nge.json even if it already exists
          --remove    Remove the marked or4nge rules block from AGENTS.md; keeps config/cache
+         --exclude <path>  Add persistent scan.excludePaths entries (repeatable/comma-separated)
   run:   --max-chars <n>   Max summary body characters (default from .or4nge.json: 4000)
          --timeout <sec>   Command timeout in seconds (default: 600)
   test:  --filter <text>   Substitute {filter} in test.filterCommandTemplate
@@ -38,9 +40,13 @@ Options:
          --max-lines <n>   Max lines served on first/full read (default from config: 400)
          --full            Force full content, ignoring snapshot and line limit
   map:   --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 1500)
+         --in <path>          Restrict search scope to subdir/file (repeatable/comma-separated)
+         --exclude <path>     Exclude folder/path for this call (repeatable/comma-separated)
   pack:  --budget-tokens <n>  Max estimated tokens (default from .or4nge.json: 12000)
          --max-files <m>      Primary ranked files to prefer (default from .or4nge.json: 10)
          --hard-max-files <h> Max files total contributing slices (default: 16)
+         --in <path>          Restrict search scope to subdir/file (repeatable/comma-separated)
+         --exclude <path>     Exclude folder/path for this call (repeatable/comma-separated)
 
 Notes:
   .or4nge.json is a normal project config (commit it or ignore it as you prefer).
@@ -56,6 +62,9 @@ Examples:
   or4nge read src/app.js --lines 40-80
   or4nge map --budget-tokens 1500
   or4nge pack "snapshot diff read" --budget-tokens 12000
+  or4nge pack strats --in Back/MapifyBackend
+  or4nge pack strats --exclude Front/Discord --exclude Front/Telegram
+  or4nge init --exclude Front/Discord
   or4nge --dir ./project read README.md
 `;
 
@@ -129,6 +138,58 @@ function parsePositiveSeconds(value, label) {
   return parsed;
 }
 
+function splitCommaPathList(value) {
+  const parts = String(value ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  return parts.length > 0 ? parts : [''];
+}
+
+function normalizeCliExcludePaths(rawExcludePaths) {
+  const result = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(rawExcludePaths) ? rawExcludePaths : []) {
+    const normalized = normalizePathEntry(raw);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
+function validateOnlyPaths(cwd, rawOnlyPaths) {
+  const result = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(rawOnlyPaths) ? rawOnlyPaths : []) {
+    const display = String(raw ?? '').trim();
+    const normalized = normalizePathEntry(raw);
+    if (!normalized) continue;
+    const absPath = path.resolve(cwd, normalized);
+    const rel = path.relative(cwd, absPath);
+    const outside =
+      rel === '..' ||
+      rel.startsWith(`..${path.sep}`) ||
+      rel.startsWith('../') ||
+      path.isAbsolute(rel);
+    if (outside) {
+      throw new Error(`Invalid --in path outside project: ${normalized}`);
+    }
+    if (!fs.existsSync(absPath)) {
+      throw new Error(`Path for --in not found: ${display || normalized}`);
+    }
+    const canonical = rel.split(path.sep).join('/');
+    if (!canonical) continue;
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(canonical);
+  }
+  return result;
+}
+
 function shellQuoteToken(token) {
   if (token === '') return '""';
   if (/^["'].*["']$/.test(token)) return token;
@@ -150,18 +211,24 @@ function formatTailCommand(tail) {
 function parseInitArgs(args) {
   let force = false;
   let remove = false;
-  for (const arg of args) {
+  const excludePaths = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
     if (arg === '--force') {
       force = true;
     } else if (arg === '--remove') {
       remove = true;
+    } else if (arg === '--exclude' || arg.startsWith('--exclude=')) {
+      const value = arg === '--exclude' ? args[++i] : arg.slice('--exclude='.length);
+      if (value === undefined) throw new Error('Missing value for --exclude');
+      excludePaths.push(...splitCommaPathList(value));
     } else if (arg === '--help' || arg === '-h') {
       return { help: true };
     } else {
       throw new Error(`Unknown option for init: ${arg}`);
     }
   }
-  return { force, remove, help: false };
+  return { force, remove, help: false, excludePaths };
 }
 
 function parseRunOptions(args, { allowFilter = false } = {}) {
@@ -210,6 +277,8 @@ function parseRunOptions(args, { allowFilter = false } = {}) {
 
 function parseMapArgs(args) {
   let budgetTokens = null;
+  const onlyPaths = [];
+  const excludePaths = [];
   let help = false;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -225,17 +294,31 @@ function parseMapArgs(args) {
       budgetTokens = parsePositiveInt(value, '--budget-tokens');
       continue;
     }
+    if (arg === '--in' || arg.startsWith('--in=')) {
+      const value = arg === '--in' ? args[++i] : arg.slice('--in='.length);
+      if (value === undefined) throw new Error('Missing value for --in');
+      onlyPaths.push(...splitCommaPathList(value));
+      continue;
+    }
+    if (arg === '--exclude' || arg.startsWith('--exclude=')) {
+      const value = arg === '--exclude' ? args[++i] : arg.slice('--exclude='.length);
+      if (value === undefined) throw new Error('Missing value for --exclude');
+      excludePaths.push(...splitCommaPathList(value));
+      continue;
+    }
     if (arg.startsWith('-') && arg !== '-') {
       throw new Error(`Unknown option for map: ${arg}`);
     }
     throw new Error(`Unexpected argument for map: ${arg}`);
   }
 
-  return { help, budgetTokens };
+  return { help, budgetTokens, onlyPaths, excludePaths };
 }
 
 function parsePackArgs(args) {
   const positionals = [];
+  const onlyPaths = [];
+  const excludePaths = [];
   let budgetTokens = null;
   let maxFiles = null;
   let hardMaxFiles = null;
@@ -272,6 +355,18 @@ function parsePackArgs(args) {
       hardMaxFiles = parsePositiveInt(value, '--hard-max-files');
       continue;
     }
+    if (arg === '--in' || arg.startsWith('--in=')) {
+      const value = arg === '--in' ? args[++i] : arg.slice('--in='.length);
+      if (value === undefined) throw new Error('Missing value for --in');
+      onlyPaths.push(...splitCommaPathList(value));
+      continue;
+    }
+    if (arg === '--exclude' || arg.startsWith('--exclude=')) {
+      const value = arg === '--exclude' ? args[++i] : arg.slice('--exclude='.length);
+      if (value === undefined) throw new Error('Missing value for --exclude');
+      excludePaths.push(...splitCommaPathList(value));
+      continue;
+    }
     if (arg.startsWith('-') && arg !== '-') {
       throw new Error(`Unknown option for pack: ${arg}`);
     }
@@ -284,6 +379,8 @@ function parsePackArgs(args) {
     budgetTokens,
     maxFiles,
     hardMaxFiles,
+    onlyPaths,
+    excludePaths,
   };
 }
 
@@ -362,6 +459,7 @@ export async function main(argv = process.argv.slice(2)) {
         cwd,
         force: parsed.force,
         remove: parsed.remove,
+        excludePaths: parsed.excludePaths,
       });
     }
 
@@ -446,9 +544,13 @@ export async function main(argv = process.argv.slice(2)) {
         process.stdout.write(HELP_TEXT);
         return 0;
       }
+      const onlyPaths = validateOnlyPaths(cwd, parsed.onlyPaths);
+      const excludePaths = normalizeCliExcludePaths(parsed.excludePaths);
       return mapCommand({
         cwd,
         budgetTokens: parsed.budgetTokens,
+        onlyPaths,
+        excludePaths,
       });
     }
 
@@ -459,12 +561,16 @@ export async function main(argv = process.argv.slice(2)) {
         process.stdout.write(HELP_TEXT);
         return 0;
       }
+      const onlyPaths = validateOnlyPaths(cwd, parsed.onlyPaths);
+      const excludePaths = normalizeCliExcludePaths(parsed.excludePaths);
       return packCommand({
         cwd,
         query: parsed.query,
         budgetTokens: parsed.budgetTokens,
         maxFiles: parsed.maxFiles,
         hardMaxFiles: parsed.hardMaxFiles,
+        onlyPaths,
+        excludePaths,
       });
     }
 

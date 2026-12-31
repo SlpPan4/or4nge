@@ -91,7 +91,7 @@ function symbolNames(blocks, maxNames = 3) {
   return names;
 }
 
-function buildHeaderLines(projectName, testCommand, files) {
+function buildHeaderLines(projectName, testCommand, files, onlyPaths = []) {
   const topDirs = [
     ...new Set(
       files
@@ -107,11 +107,18 @@ function buildHeaderLines(projectName, testCommand, files) {
         (topDirs.length > shownDirs.length
           ? ` ... (+${topDirs.length - shownDirs.length} more)`
           : '');
-  return [
+  const lines = [
     `Project map: ${projectName}`,
     `Test command: ${testCommand || 'not configured'}`,
     `Top-level source dirs: ${dirSummary}`,
   ];
+  const scopeEntries = (Array.isArray(onlyPaths) ? onlyPaths : []).filter(
+    (entry) => typeof entry === 'string' && entry.trim().length > 0,
+  );
+  if (scopeEntries.length > 0) {
+    lines.push(`Scope: --in ${scopeEntries.join(', ')}`);
+  }
+  return lines;
 }
 
 function enforceMapBudget(text, budgetTokens) {
@@ -149,7 +156,8 @@ function enforceMapBudget(text, budgetTokens) {
  *   projectName: string,
  *   files: Array<any>,
  *   testCommand?: string | null,
- *   budgetTokens?: number
+ *   budgetTokens?: number,
+ *   onlyPaths?: string[]
  * }} options
  * @returns {string}
  */
@@ -158,6 +166,7 @@ export function buildMap({
   files,
   testCommand = null,
   budgetTokens = 1500,
+  onlyPaths = [],
 }) {
   const budget = Number.isFinite(budgetTokens) && budgetTokens >= 1
     ? Math.floor(budgetTokens)
@@ -185,7 +194,12 @@ export function buildMap({
   const sortedFiles = [...normalizedFiles].sort(compareFiles);
   const sourceCount = sortedFiles.filter((file) => !file.isTest).length;
   const testCount = sortedFiles.length - sourceCount;
-  const headerLines = buildHeaderLines(projectName, testCommand, sortedFiles);
+  const headerLines = buildHeaderLines(
+    projectName,
+    testCommand,
+    sortedFiles,
+    onlyPaths,
+  );
 
   if (sortedFiles.length === 0) {
     const emptyText = withTrailingNewline([
@@ -252,17 +266,19 @@ export function buildMap({
 
 /**
  * Run the read-only map command.
- * @param {{ cwd: string, budgetTokens?: number | null, out?: (text: string) => void, err?: (text: string) => void }} options
+ * @param {{ cwd: string, budgetTokens?: number | null, onlyPaths?: string[], excludePaths?: string[], out?: (text: string) => void, err?: (text: string) => void }} options
  * @returns {number}
  */
 export function mapCommand({
   cwd,
   budgetTokens = null,
+  onlyPaths = [],
+  excludePaths = [],
   out = defaultOut,
   err = defaultErr,
 }) {
   const config = loadConfig(cwd);
-  const files = walkSourceFiles(cwd, config);
+  const files = walkSourceFiles(cwd, config, { onlyPaths, excludePaths });
   const effectiveBudget =
     Number.isInteger(budgetTokens) && budgetTokens >= 1
       ? budgetTokens
@@ -272,6 +288,7 @@ export function mapCommand({
     files,
     testCommand: config.test.command,
     budgetTokens: effectiveBudget,
+    onlyPaths,
   });
   out(text);
   return 0;

@@ -184,14 +184,90 @@ export function isExcludedSourcePath(relPath, scanConfig = DEFAULT_SCAN) {
 }
 
 /**
+ * Normalize a relative path entry for scope/exclusion matching: trim, convert
+ * backslashes to POSIX slashes, strip leading "./" and trailing "/". Returns ''
+ * for empty values, "." or "./" so callers can reject repo-root exclusions.
+ * @param {any} value
+ * @returns {string}
+ */
+export function normalizePathEntry(value) {
+  if (value === null || value === undefined) return '';
+  let text = String(value).trim().replace(/\\/g, '/');
+  while (text.startsWith('./')) text = text.slice(2);
+  text = text.replace(/\/+$/, '');
+  return text === '.' ? '' : text;
+}
+
+/**
+ * Pure scope/exclusion filter for POSIX relative paths. Matching is
+ * case-insensitive for cross-platform predictability on Windows/Linux/macOS.
+ * `onlyPaths` uses exact-file or directory-subtree matches. `excludePaths`
+ * matches exact paths, directory subtrees, or complete path-segment boundaries
+ * anywhere in the path (so "Discord" matches Front/Discord/... but not
+ * Front/MyDiscord/... or discord-client-log.js).
+ * @param {string} relPath
+ * @param {{ onlyPaths?: string[], excludePaths?: string[] }} [options]
+ * @returns {boolean}
+ */
+export function isPathIncluded(relPath, options = {}) {
+  const onlyPaths = Array.isArray(options && options.onlyPaths)
+    ? options.onlyPaths
+    : [];
+  const excludePaths = Array.isArray(options && options.excludePaths)
+    ? options.excludePaths
+    : [];
+  const relLower = normalizePathEntry(relPath).toLowerCase();
+  if (!relLower) return false;
+
+  const onlyEntries = onlyPaths
+    .map(normalizePathEntry)
+    .filter((entry) => entry.length > 0)
+    .map((entry) => entry.toLowerCase());
+  if (
+    onlyEntries.length > 0 &&
+    !onlyEntries.some(
+      (entry) => relLower === entry || relLower.startsWith(`${entry}/`),
+    )
+  ) {
+    return false;
+  }
+
+  const excludeEntries = excludePaths
+    .map(normalizePathEntry)
+    .filter((entry) => entry.length > 0)
+    .map((entry) => entry.toLowerCase());
+  const isExcluded = excludeEntries.some(
+    (entry) =>
+      relLower === entry ||
+      relLower.startsWith(`${entry}/`) ||
+      relLower.includes(`/${entry}/`) ||
+      relLower.endsWith(`/${entry}`),
+  );
+  return !isExcluded;
+}
+
+/**
  * Recursively walk source files under cwd. Skips ignored dirs, hidden symlinks and
  * files >= 300 KB. Returns deterministic alphabetical ordering by POSIX relPath.
+ * Optional `options.onlyPaths` scopes to subtrees/files and `options.excludePaths`
+ * adds to `config.scan.excludePaths` (never replacing config exclusions).
  * @param {string} cwd
  * @param {any} config
+ * @param {{ onlyPaths?: string[], excludePaths?: string[] }} [options]
  * @returns {Array<{relPath: string, absPath: string, ext: string, isTest: boolean, lineCount: number, sizeBytes: number, content: string}>}
  */
-export function walkSourceFiles(cwd, config) {
+export function walkSourceFiles(cwd, config, options = {}) {
   const scanConfig = (config && config.scan) || DEFAULT_SCAN;
+  const onlyPaths = Array.isArray(options && options.onlyPaths)
+    ? options.onlyPaths
+    : [];
+  const cliExcludePaths = Array.isArray(options && options.excludePaths)
+    ? options.excludePaths
+    : [];
+  const configExcludePaths = Array.isArray(scanConfig.excludePaths)
+    ? scanConfig.excludePaths
+    : [];
+  const effectiveExcludePaths = [...configExcludePaths, ...cliExcludePaths];
   const ignoreDirs = new Set(
     (Array.isArray(scanConfig.ignoreDirs)
       ? scanConfig.ignoreDirs
@@ -244,6 +320,14 @@ export function walkSourceFiles(cwd, config) {
 
       const relPath = path.relative(cwd, absPath).split(path.sep).join('/');
       if (isExcludedSourcePath(relPath, scanConfig)) continue;
+      if (
+        !isPathIncluded(relPath, {
+          onlyPaths,
+          excludePaths: effectiveExcludePaths,
+        })
+      ) {
+        continue;
+      }
 
       let content;
       try {

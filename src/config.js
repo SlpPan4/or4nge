@@ -49,6 +49,7 @@ export const DEFAULT_SCAN = Object.freeze({
     'storybook-static/',
     '.storybook-static/',
   ]),
+  excludePaths: Object.freeze([]),
 });
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -71,6 +72,7 @@ export function defaultConfig() {
       sourceExtensions: [...DEFAULT_SCAN.sourceExtensions],
       testPathPatterns: [...DEFAULT_SCAN.testPathPatterns],
       excludePathParts: [...DEFAULT_SCAN.excludePathParts],
+      excludePaths: [...DEFAULT_SCAN.excludePaths],
     },
   };
 }
@@ -144,6 +146,10 @@ export function normalizeConfig(raw) {
     config.scan.excludePathParts = stringArrayOr(
       scan.excludePathParts,
       DEFAULT_SCAN.excludePathParts,
+    );
+    config.scan.excludePaths = stringArrayOr(
+      scan.excludePaths,
+      DEFAULT_SCAN.excludePaths,
     );
   }
 
