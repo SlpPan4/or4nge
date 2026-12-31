@@ -4,6 +4,45 @@ import path from 'node:path';
 export const DEFAULT_TOKEN_BUDGET = Object.freeze({
   runSummaryChars: 4000,
   readMaxLines: 400,
+  mapBudgetTokens: 1500,
+  packBudgetTokens: 12000,
+  packMaxFiles: 6,
+});
+
+export const DEFAULT_SCAN = Object.freeze({
+  ignoreDirs: Object.freeze([
+    'node_modules',
+    '.git',
+    'bin',
+    'obj',
+    'dist',
+    'build',
+    '.next',
+    '.nuxt',
+    '.or4nge',
+    'coverage',
+    '.venv',
+    'venv',
+    '__pycache__',
+  ]),
+  sourceExtensions: Object.freeze([
+    '.cs',
+    '.js',
+    '.jsx',
+    '.ts',
+    '.tsx',
+    '.mjs',
+    '.cjs',
+    '.vue',
+    '.py',
+  ]),
+  testPathPatterns: Object.freeze([
+    'test',
+    'tests',
+    'integrationtests',
+    '__tests__',
+    'e2e',
+  ]),
 });
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -13,6 +52,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     command: null,
     filterCommandTemplate: null,
   }),
+  scan: DEFAULT_SCAN,
 });
 
 export function defaultConfig() {
@@ -20,6 +60,11 @@ export function defaultConfig() {
     version: 1,
     tokenBudget: { ...DEFAULT_TOKEN_BUDGET },
     test: { command: null, filterCommandTemplate: null },
+    scan: {
+      ignoreDirs: [...DEFAULT_SCAN.ignoreDirs],
+      sourceExtensions: [...DEFAULT_SCAN.sourceExtensions],
+      testPathPatterns: [...DEFAULT_SCAN.testPathPatterns],
+    },
   };
 }
 
@@ -33,6 +78,11 @@ function positiveIntOr(value, fallback) {
 function stringOrNull(value) {
   if (typeof value === 'string' && value.trim().length > 0) return value;
   return null;
+}
+
+function stringArrayOr(value, fallback) {
+  if (!Array.isArray(value)) return [...fallback];
+  return value.filter((item) => typeof item === 'string' && item.length > 0);
 }
 
 export function normalizeConfig(raw) {
@@ -53,12 +103,37 @@ export function normalizeConfig(raw) {
       budget.readMaxLines,
       DEFAULT_TOKEN_BUDGET.readMaxLines,
     );
+    config.tokenBudget.mapBudgetTokens = positiveIntOr(
+      budget.mapBudgetTokens,
+      DEFAULT_TOKEN_BUDGET.mapBudgetTokens,
+    );
+    config.tokenBudget.packBudgetTokens = positiveIntOr(
+      budget.packBudgetTokens,
+      DEFAULT_TOKEN_BUDGET.packBudgetTokens,
+    );
+    config.tokenBudget.packMaxFiles = positiveIntOr(
+      budget.packMaxFiles,
+      DEFAULT_TOKEN_BUDGET.packMaxFiles,
+    );
   }
 
   const test = raw.test;
   if (test && typeof test === 'object' && !Array.isArray(test)) {
     config.test.command = stringOrNull(test.command);
     config.test.filterCommandTemplate = stringOrNull(test.filterCommandTemplate);
+  }
+
+  const scan = raw.scan;
+  if (scan && typeof scan === 'object' && !Array.isArray(scan)) {
+    config.scan.ignoreDirs = stringArrayOr(scan.ignoreDirs, DEFAULT_SCAN.ignoreDirs);
+    config.scan.sourceExtensions = stringArrayOr(
+      scan.sourceExtensions,
+      DEFAULT_SCAN.sourceExtensions,
+    );
+    config.scan.testPathPatterns = stringArrayOr(
+      scan.testPathPatterns,
+      DEFAULT_SCAN.testPathPatterns,
+    );
   }
 
   return config;

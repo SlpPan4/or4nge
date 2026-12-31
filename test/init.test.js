@@ -19,9 +19,47 @@ test('init detects nested .sln, ignores node_modules, and writes config + .or4ng
 
   const configText = fs.readFileSync(path.join(dir, '.or4nge.json'), 'utf8');
   assert.ok(configText.endsWith('\n'), 'config should end with a newline');
-  assert.match(configText, /\n  "tokenBudget": \{\n    "runSummaryChars": 4000,\n    "readMaxLines": 400\n  \}/);
+  assert.match(configText, /\n  "tokenBudget": \{/);
   const config = JSON.parse(configText);
   assert.equal(config.version, 1);
+  assert.equal(config.tokenBudget.runSummaryChars, 4000);
+  assert.equal(config.tokenBudget.readMaxLines, 400);
+  assert.equal(config.tokenBudget.mapBudgetTokens, 1500);
+  assert.equal(config.tokenBudget.packBudgetTokens, 12000);
+  assert.equal(config.tokenBudget.packMaxFiles, 6);
+  assert.deepEqual(config.scan.ignoreDirs, [
+    'node_modules',
+    '.git',
+    'bin',
+    'obj',
+    'dist',
+    'build',
+    '.next',
+    '.nuxt',
+    '.or4nge',
+    'coverage',
+    '.venv',
+    'venv',
+    '__pycache__',
+  ]);
+  assert.deepEqual(config.scan.sourceExtensions, [
+    '.cs',
+    '.js',
+    '.jsx',
+    '.ts',
+    '.tsx',
+    '.mjs',
+    '.cjs',
+    '.vue',
+    '.py',
+  ]);
+  assert.deepEqual(config.scan.testPathPatterns, [
+    'test',
+    'tests',
+    'integrationtests',
+    '__tests__',
+    'e2e',
+  ]);
   assert.equal(config.test.command, 'dotnet test Back/App.sln -c Release');
   assert.equal(
     config.test.filterCommandTemplate,
