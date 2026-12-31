@@ -33,6 +33,7 @@ test('init detects nested .sln, ignores node_modules, and writes config + .or4ng
     'storybook-static/',
     '.storybook-static/',
   ]);
+  assert.deepEqual(config.scan.excludePaths, []);
   assert.deepEqual(config.scan.ignoreDirs, [
     'node_modules',
     '.git',
@@ -157,4 +158,72 @@ test('init detects npm test script and python projects and handles no detection'
   const emptyConfig = JSON.parse(fs.readFileSync(path.join(emptyDir, '.or4nge.json'), 'utf8'));
   assert.equal(emptyConfig.test.command, null);
   assert.equal(emptyConfig.test.filterCommandTemplate, null);
+});
+
+test('init --exclude normalizes repeated, comma-separated and backslash paths', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+
+  const result = runCli([
+    'init',
+    '--dir',
+    dir,
+    '--exclude',
+    'Front/Discord,Front\\Telegram',
+    '--exclude',
+    './Back/Legacy/',
+    '--exclude',
+    '.',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Warning: ignoring empty or project-root --exclude path/);
+  const config = JSON.parse(
+    fs.readFileSync(path.join(dir, '.or4nge.json'), 'utf8'),
+  );
+  assert.deepEqual(config.scan.excludePaths, [
+    'Front/Discord',
+    'Front/Telegram',
+    'Back/Legacy',
+  ]);
+  assert.ok(Array.isArray(config.scan.excludePathParts));
+  assert.ok(Array.isArray(config.scan.ignoreDirs));
+});
+
+test('init --exclude merges into existing config while no-exclude runs stay byte-identical', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  const initial = runCli(['init', '--dir', dir]);
+  assert.equal(initial.status, 0, initial.stderr);
+  const configFile = path.join(dir, '.or4nge.json');
+  const custom = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  custom.tokenBudget.runSummaryChars = 1234;
+  custom.test.command = 'echo custom-tested';
+  custom.customKey = 'keep-me';
+  custom.scan.excludePaths = ['Front/Discord'];
+  fs.writeFileSync(configFile, `${JSON.stringify(custom, null, 2)}\n`, 'utf8');
+  const originalBytes = fs.readFileSync(configFile);
+
+  const noExclude = runCli(['init', '--dir', dir]);
+  assert.equal(noExclude.status, 0, noExclude.stderr);
+  assert.match(noExclude.stdout, /already exists/i);
+  assert.deepEqual(fs.readFileSync(configFile), originalBytes);
+
+  const merged = runCli([
+    'init',
+    '--dir',
+    dir,
+    '--exclude',
+    'Back/Legacy',
+    '--exclude',
+    'front/discord',
+  ]);
+  assert.equal(merged.status, 0, merged.stderr);
+  const updated = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  assert.deepEqual(updated.scan.excludePaths, [
+    'Front/Discord',
+    'Back/Legacy',
+  ]);
+  assert.equal(updated.tokenBudget.runSummaryChars, 1234);
+  assert.equal(updated.test.command, 'echo custom-tested');
+  assert.equal(updated.customKey, 'keep-me');
 });

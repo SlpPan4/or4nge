@@ -19,6 +19,7 @@ const EXPECTED_BLOCK = [
   '- Before broad code exploration for a task, try `or4nge pack "<short task or keywords>" --budget-tokens 12000`. It returns ranked code slices with `path lines A-B` headers plus related test locations. Open specific ranges around those slices only if you need more context. For a compact project layout overview use `or4nge map`.',
   '- For tests and builds, use `or4nge test [--filter "<filter>"]` or `or4nge run "<command>"` instead of bare test/build commands. They print a compact summary and write the full log to `.or4nge/cache/logs/last-run.log` (read specific line ranges of that file only if the summary is insufficient).',
   '- To re-read a file after editing it or to check current state, use `or4nge read <file>`: unchanged files return only a short `UNCHANGED` line; edited files return only a unified diff. For large files (>300 lines), read targeted ranges with `or4nge read <file> --lines A-B`.',
+  '- If a task targets only specific parts of a monorepo, pass --in <dir> (or --exclude <dir>) to pack/map to avoid unrelated code.',
   '- Do not modify `.or4nge.json` or files inside `.or4nge/` unless explicitly asked.',
   '<!-- or4nge:end -->',
 ].join('\n');

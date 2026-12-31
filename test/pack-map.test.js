@@ -160,6 +160,49 @@ function braceBalance(text) {
   return balance;
 }
 
+function writeMonorepoFixture(dir) {
+  const backendSource = [
+    'public class StratsService',
+    '{',
+    '    public string BuildStrats()',
+    '    {',
+    '        var strats = "clean";',
+    '        return strats;',
+    '    }',
+    '}',
+  ].join('\n');
+  const discordBroken = Array.from(
+    { length: 200 },
+    (_, i) => `export const showStrats${i} = "strats broken ${i}";`,
+  ).join('\n');
+  const telegramSource = [
+    'def get_strats():',
+    '    strats = ["strats", "strats"]',
+    '    return strats',
+  ].join('\n');
+  const frontendTest = [
+    "test('strats frontend', () => {",
+    "  const strats = 'strats strats';",
+    '  return strats;',
+    '});',
+  ].join('\n');
+  const backendTest = [
+    'public class StratsServiceTests',
+    '{',
+    '    public void BuildsStrats()',
+    '    {',
+    '        var strats = new StratsService().BuildStrats();',
+    '        Assert.Equal("strats", strats);',
+    '    }',
+    '}',
+  ].join('\n');
+  writeFile(dir, 'Back/src/Strats.cs', backendSource);
+  writeFile(dir, 'Back/tests/StratsServiceTests.cs', backendTest);
+  writeFile(dir, 'Front/Discord/showstrats.js', discordBroken);
+  writeFile(dir, 'Front/Telegram/strats.py', telegramSource);
+  writeFile(dir, 'Front/Telegram/tests/test_strats.py', frontendTest);
+}
+
 test('buildPack ranks relevant snapshot/diff files ahead of irrelevant pizza files', () => {
   const files = makeFixture();
   const contents = fixtureMap(files);
@@ -339,6 +382,7 @@ test('loadConfig merges Stage 2 defaults without losing old custom fields', (t) 
     'storybook-static/',
     '.storybook-static/',
   ]);
+  assert.deepEqual(config.scan.excludePaths, []);
   assert.equal(config.test.command, 'npm test');
 });
 
@@ -681,4 +725,247 @@ test('pack adaptively fills the budget across more than 6 files and reports trut
   const totalSlices = Number(footerMatch[2]);
   assert.ok(totalSlices >= includedSlices);
   assert.equal(includedSlices, parseSlices(result.stdout, contents).length);
+});
+
+test('loadConfig defaults scan.excludePaths to [] and filters non-string values', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  const configFile = path.join(dir, '.or4nge.json');
+
+  writeFile(
+    dir,
+    '.or4nge.json',
+    JSON.stringify({
+      version: 1,
+      scan: {
+        excludePaths: ['Front/Discord', 42, null, { bad: true }, 'Front/Telegram'],
+      },
+    }),
+  );
+  assert.deepEqual(loadConfig(dir).scan.excludePaths, [
+    'Front/Discord',
+    'Front/Telegram',
+  ]);
+
+  fs.writeFileSync(
+    configFile,
+    JSON.stringify({ version: 1, scan: { excludePaths: 'not-an-array' } }),
+    'utf8',
+  );
+  assert.deepEqual(loadConfig(dir).scan.excludePaths, []);
+
+  fs.writeFileSync(configFile, JSON.stringify({ version: 1 }), 'utf8');
+  assert.deepEqual(loadConfig(dir).scan.excludePaths, []);
+});
+
+test('pack excludes config scan.excludePaths and merges one-off --exclude flags', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  writeMonorepoFixture(dir);
+  const configFile = path.join(dir, '.or4nge.json');
+
+  const sanity = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--budget-tokens',
+    '6000',
+  ]);
+  assert.equal(sanity.status, 0, sanity.stderr);
+  assert.ok(
+    sanity.stdout.includes('Front/Discord/') ||
+      sanity.stdout.includes('Front/Telegram/'),
+    'sanity fixture should include frontend candidates without excludes',
+  );
+
+  writeFile(
+    dir,
+    '.or4nge.json',
+    JSON.stringify({
+      version: 1,
+      scan: { excludePaths: ['Front/Discord', 'Front/Telegram'] },
+    }),
+  );
+  const configExcluded = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--budget-tokens',
+    '6000',
+  ]);
+  assert.equal(configExcluded.status, 0, configExcluded.stderr);
+  assert.ok(configExcluded.stdout.includes('Back/src/Strats.cs'));
+  assert.ok(!configExcluded.stdout.includes('Front/Discord'));
+  assert.ok(!configExcluded.stdout.includes('Front/Telegram'));
+  assert.ok(!configExcluded.stdout.includes('Front/'));
+
+  fs.rmSync(configFile, { force: true });
+  const oneOff = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--exclude',
+    'Discord',
+    '--budget-tokens',
+    '6000',
+  ]);
+  assert.equal(oneOff.status, 0, oneOff.stderr);
+  assert.ok(!oneOff.stdout.includes('Front/Discord'));
+  assert.ok(oneOff.stdout.includes('Front/Telegram'));
+
+  writeFile(
+    dir,
+    '.or4nge.json',
+    JSON.stringify({ version: 1, scan: { excludePaths: ['Front/Telegram'] } }),
+  );
+  const merged = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--exclude',
+    'Discord',
+    '--budget-tokens',
+    '6000',
+  ]);
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.ok(!merged.stdout.includes('Front/Discord'));
+  assert.ok(!merged.stdout.includes('Front/Telegram'));
+  assert.ok(merged.stdout.includes('Back/src/Strats.cs'));
+});
+
+test('pack --in scopes code and related tests and validates missing or outside paths', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  writeMonorepoFixture(dir);
+
+  const scoped = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--in',
+    'Back',
+    '--budget-tokens',
+    '4000',
+  ]);
+  assert.equal(scoped.status, 0, scoped.stderr);
+  assert.ok(scoped.stdout.includes('Back/'));
+  assert.ok(!scoped.stdout.includes('Front/'));
+  assert.ok(scoped.stdout.includes('Back/tests/StratsServiceTests.cs'));
+
+  const commaScoped = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--in',
+    'Back,Front/Telegram',
+    '--budget-tokens',
+    '6000',
+  ]);
+  assert.equal(commaScoped.status, 0, commaScoped.stderr);
+  assert.ok(commaScoped.stdout.includes('Back/src/Strats.cs'));
+  assert.ok(commaScoped.stdout.includes('Front/Telegram/strats.py'));
+  assert.ok(!commaScoped.stdout.includes('Front/Discord'));
+
+  const combinedFlags = runCli([
+    'pack',
+    'strats',
+    '-C',
+    dir,
+    '--in',
+    'Back',
+    '--exclude',
+    'Discord',
+    '--budget-tokens',
+    '2000',
+  ]);
+  assert.equal(combinedFlags.status, 0, combinedFlags.stderr);
+  assert.ok(combinedFlags.stdout.includes('Back/'));
+  assert.ok(!combinedFlags.stdout.includes('Front/'));
+
+  const missing = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--in',
+    'NonExistentFolder',
+  ]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Path for --in not found: NonExistentFolder/);
+  assert.equal(missing.stdout.trim(), '');
+
+  const outside = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--in',
+    '../outside',
+  ]);
+  assert.equal(outside.status, 1);
+  assert.match(outside.stderr, /Invalid --in path outside project/);
+  assert.equal(outside.stdout.trim(), '');
+});
+
+test('map respects --in, config excludePaths and --exclude within the token budget', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  writeFile(dir, 'Back/src/StratsService.cs', 'public class StratsService {}\n');
+  writeFile(dir, 'Back/src/Other.cs', 'public class Other {}\n');
+  writeFile(dir, 'Front/Discord/a.js', 'export const a = 1;\n');
+  writeFile(dir, 'Front/Discord/b.js', 'export const b = 1;\n');
+  writeFile(dir, 'Front/Discord/c.js', 'export const c = 1;\n');
+  writeFile(dir, 'Front/Telegram/d.js', 'export const d = 1;\n');
+  writeFile(
+    dir,
+    '.or4nge.json',
+    JSON.stringify({ version: 1, scan: { excludePaths: ['Front/Discord'] } }),
+  );
+
+  const mapped = runCli(['map', '--dir', dir, '--budget-tokens', '500']);
+  assert.equal(mapped.status, 0, mapped.stderr);
+  assert.ok(estimateTokens(mapped.stdout) <= 500);
+  assert.ok(mapped.stdout.length <= 500 * 4);
+  assert.ok(mapped.stdout.includes('Back/src/StratsService.cs'));
+  assert.ok(!mapped.stdout.includes('Front/Discord'));
+  assert.ok(mapped.stdout.includes('Front/Telegram'));
+  assert.match(mapped.stdout, /Totals: 3 source files \(0 test files\)/);
+
+  const scoped = runCli([
+    'map',
+    '--dir',
+    dir,
+    '--in',
+    'Back',
+    '--budget-tokens',
+    '500',
+  ]);
+  assert.equal(scoped.status, 0, scoped.stderr);
+  assert.ok(estimateTokens(scoped.stdout) <= 500);
+  assert.ok(scoped.stdout.length <= 500 * 4);
+  assert.ok(scoped.stdout.includes('Scope: --in Back'));
+  assert.ok(scoped.stdout.includes('Back/src/StratsService.cs'));
+  assert.ok(!scoped.stdout.includes('Front'));
+  assert.match(scoped.stdout, /Totals: 2 source files \(0 test files\)/);
+
+  const excluded = runCli([
+    'map',
+    '--dir',
+    dir,
+    '--exclude',
+    'Front',
+    '--budget-tokens',
+    '500',
+  ]);
+  assert.equal(excluded.status, 0, excluded.stderr);
+  assert.ok(estimateTokens(excluded.stdout) <= 500);
+  assert.ok(excluded.stdout.length <= 500 * 4);
+  assert.ok(!excluded.stdout.includes('Front'));
+  assert.match(excluded.stdout, /Totals: 2 source files \(0 test files\)/);
 });

@@ -9,6 +9,8 @@ import {
   walkSourceFiles,
   isTestPath,
   isExcludedSourcePath,
+  isPathIncluded,
+  normalizePathEntry,
 } from '../src/scan.js';
 import { DEFAULT_CONFIG } from '../src/config.js';
 import { makeTempDir, cleanupDir, writeFile } from '../test-utils/helpers.js';
@@ -221,4 +223,105 @@ test('walkSourceFiles excludes design archives, nested dist/build and node_modul
     true,
   );
   assert.equal(isExcludedSourcePath('src/designHelpers.ts', DEFAULT_CONFIG.scan), false);
+});
+
+test('isPathIncluded enforces segment boundaries, scope, exclusions and path normalization', () => {
+  assert.equal(isPathIncluded('Front/Discord/src/a.js', { excludePaths: ['Discord'] }), false);
+  assert.equal(isPathIncluded('Front/Discord', { excludePaths: ['Discord'] }), false);
+  assert.equal(
+    isPathIncluded('Front\\Discord\\src\\a.js', { excludePaths: ['Front\\Discord'] }),
+    false,
+  );
+  assert.equal(isPathIncluded('Front/MyDiscord/server.js', { excludePaths: ['Discord'] }), true);
+  assert.equal(
+    isPathIncluded('src/discord-client-log.js', { excludePaths: ['Discord'] }),
+    true,
+  );
+  assert.equal(isPathIncluded('src/bots/foo.js', { excludePaths: ['bots'] }), false);
+
+  assert.equal(isPathIncluded('Back/src/Strats.cs', { onlyPaths: ['Back'] }), true);
+  assert.equal(
+    isPathIncluded('Back/src/Strats.cs', { onlyPaths: ['Back/src/Strats.cs'] }),
+    true,
+  );
+  assert.equal(isPathIncluded('Front/src/app.ts', { onlyPaths: ['Back'] }), false);
+  assert.equal(isPathIncluded('Backend/src/a.cs', { onlyPaths: ['Back'] }), false);
+
+  assert.equal(
+    isPathIncluded('Back/src/a.cs', {
+      onlyPaths: ['Back'],
+      excludePaths: ['Back/Legacy'],
+    }),
+    true,
+  );
+  assert.equal(
+    isPathIncluded('Back/Legacy/a.cs', {
+      onlyPaths: ['Back'],
+      excludePaths: ['Back/Legacy'],
+    }),
+    false,
+  );
+  assert.equal(
+    isPathIncluded('.\\Front\\Discord\\x.js', { excludePaths: ['./front/discord/'] }),
+    false,
+  );
+  assert.equal(normalizePathEntry('./Front/Discord/'), 'Front/Discord');
+  assert.equal(normalizePathEntry('.'), '');
+  assert.equal(normalizePathEntry('./'), '');
+});
+
+test('walkSourceFiles merges config and CLI exclusions and applies onlyPaths scope', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  writeFile(dir, 'Back/src/a.cs', 'public class A {}\n');
+  writeFile(dir, 'Back/Legacy/b.cs', 'public class B {}\n');
+  writeFile(dir, 'Front/Discord/x.js', 'export const x = 1;\n');
+  writeFile(dir, 'Front/Telegram/y.js', 'export const y = 1;\n');
+  writeFile(dir, 'Front/MyDiscord/z.js', 'export const z = 1;\n');
+
+  const config = {
+    scan: {
+      ...DEFAULT_CONFIG.scan,
+      excludePaths: ['Front/Discord'],
+    },
+  };
+
+  assert.deepEqual(
+    walkSourceFiles(dir, config).map((file) => file.relPath),
+    [
+      'Back/Legacy/b.cs',
+      'Back/src/a.cs',
+      'Front/MyDiscord/z.js',
+      'Front/Telegram/y.js',
+    ],
+  );
+
+  assert.deepEqual(
+    walkSourceFiles(dir, config, { excludePaths: ['Telegram'] }).map(
+      (file) => file.relPath,
+    ),
+    ['Back/Legacy/b.cs', 'Back/src/a.cs', 'Front/MyDiscord/z.js'],
+  );
+
+  assert.deepEqual(
+    walkSourceFiles(dir, config, { onlyPaths: ['Back'] }).map(
+      (file) => file.relPath,
+    ),
+    ['Back/Legacy/b.cs', 'Back/src/a.cs'],
+  );
+
+  assert.deepEqual(
+    walkSourceFiles(dir, config, {
+      onlyPaths: ['Back'],
+      excludePaths: ['Legacy'],
+    }).map((file) => file.relPath),
+    ['Back/src/a.cs'],
+  );
+
+  assert.deepEqual(
+    walkSourceFiles(dir, config, {
+      onlyPaths: ['Front/MyDiscord/z.js'],
+    }).map((file) => file.relPath),
+    ['Front/MyDiscord/z.js'],
+  );
 });
