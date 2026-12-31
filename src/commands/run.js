@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { loadConfig } from '../config.js';
 import { ensureLogsDir, lastRunLogPath } from '../state.js';
 import { estimateTokens, stripAnsi } from '../tokens.js';
+import { appendUsage } from '../usage.js';
 
 const SUMMARY_PATTERN =
   /\b(?:passed|failed|skipped|total)\b|Tests:|Test Files|Build succeeded|Build FAILED/i;
@@ -161,6 +162,7 @@ const defaultOut = (text) => process.stdout.write(text);
  * @param {{
  *   cwd: string,
  *   command: string,
+ *   commandName?: "run" | "test",
  *   maxChars?: number,
  *   timeoutSeconds?: number,
  *   out?: (text: string) => void
@@ -170,6 +172,7 @@ const defaultOut = (text) => process.stdout.write(text);
 export function runCommand({
   cwd,
   command,
+  commandName = 'run',
   maxChars,
   timeoutSeconds,
   out = defaultOut,
@@ -225,13 +228,19 @@ export function runCommand({
   const rawTokens = estimateTokens(fullLog);
   const body = summarizeLog(fullLog, exitCode, { maxChars: effectiveMaxChars });
 
-  out(
+  const output =
     `Command: ${command}\n` +
-      `Exit code: ${exitCode} (${durationSeconds}s)\n` +
-      `Full log: ${logPath} (${totalLines} lines, ~${rawTokens} est. tokens)\n` +
-      `---\n` +
-      `${body}\n`,
-  );
+    `Exit code: ${exitCode} (${durationSeconds}s)\n` +
+    `Full log: ${logPath} (${totalLines} lines, ~${rawTokens} est. tokens)\n` +
+    `---\n` +
+    `${body}\n`;
+  out(output);
+  appendUsage(cwd, {
+    command: commandName,
+    submittedChars: fullLog.length,
+    servedChars: output.length,
+    exitCode,
+  });
 
   return exitCode;
 }

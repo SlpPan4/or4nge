@@ -328,6 +328,7 @@ export async function main(argv = process.argv.slice(2)) {
       return runCommand({
         cwd,
         command: testCommand,
+        commandName: 'test',
         maxChars: parsed.maxChars,
         timeoutSeconds: parsed.timeout,
       });

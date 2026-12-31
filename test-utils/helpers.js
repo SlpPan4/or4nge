@@ -21,11 +21,12 @@ export function writeFile(dir, relPath, content) {
   return file;
 }
 
-export function runCli(args, { cwd, timeout = 30000 } = {}) {
+export function runCli(args, { cwd, timeout = 30000, env } = {}) {
   return spawnSync(process.execPath, [CLI_PATH, ...args], {
     cwd,
     encoding: 'utf8',
     timeout,
     windowsHide: true,
+    env: env ? { ...process.env, ...env } : process.env,
   });
 }

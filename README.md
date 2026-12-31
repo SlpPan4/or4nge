@@ -136,7 +136,15 @@ All state lives inside the project under `.or4nge/cache/`:
 
 - `.or4nge/cache/logs/last-run.log` — latest full run log (overwritten each run)
 - `.or4nge/cache/snapshots/` — per-file read snapshots
+- `.or4nge/cache/usage.jsonl` — append-only local invocation metrics for `run`, `test`, and
+  successful `read` commands. Each line records an ISO timestamp, exact served stdout
+  characters, full submitted characters, and exit code; reads also record
+  `full`/`unchanged`/`diff`/`range` mode. Range-read submitted characters still mean the full
+  normalized file length.
 - `.or4nge/.gitignore` — keeps the whole `.or4nge/` directory out of git
+
+Set `OR4NGE_NO_LOG=1` to disable usage JSONL writes. Logging failures are ignored and never
+change command output or exit codes.
 
 ## Tests
 

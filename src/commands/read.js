@@ -10,6 +10,7 @@ import {
   snapshotPath,
 } from '../state.js';
 import { estimateTokens, stripAnsi } from '../tokens.js';
+import { appendUsage } from '../usage.js';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8 * 1024;
@@ -195,6 +196,16 @@ export function readCommand({
   const hash = sha256Hex(normalized);
   const allLines = splitLines(normalized);
   const totalLines = allLines.length;
+  const serve = (output, mode) => {
+    out(output);
+    appendUsage(cwd, {
+      command: 'read',
+      mode,
+      submittedChars: normalized.length,
+      servedChars: output.length,
+      exitCode: 0,
+    });
+  };
 
   if (lines !== null && lines !== undefined) {
     const { start, end } = parseLineRange(lines);
@@ -204,7 +215,7 @@ export function readCommand({
     }
     const actualEnd = Math.min(end, totalLines);
     const slice = allLines.slice(start - 1, actualEnd).join('\n');
-    out(`File: ${rel} lines ${start}-${actualEnd} of ${totalLines}\n${slice}\n`);
+    serve(`File: ${rel} lines ${start}-${actualEnd} of ${totalLines}\n${slice}\n`, 'range');
     writeSnapshot(cwd, absPath, normalized, hash);
     return 0;
   }
@@ -212,8 +223,9 @@ export function readCommand({
   const previous = readSnapshot(cwd, absPath);
 
   if (previous && previous.sha256 === hash && !full) {
-    out(
+    serve(
       `UNCHANGED: ${rel} (${totalLines} lines, sha256 ${hash.slice(0, 12)}…) already served\n`,
+      'unchanged',
     );
     return 0;
   }
@@ -224,13 +236,14 @@ export function readCommand({
 
     if (!full && totalLines > lineLimit) {
       const slice = allLines.slice(0, lineLimit).join('\n');
-      out(
+      serve(
         `File: ${rel} (showing first ${lineLimit} of ${totalLines} lines; use --lines A-B or --full)\n` +
           `${appendTrailingNewline(slice)}`,
+        'full',
       );
     } else {
       const header = `File: ${rel} (${totalLines} lines)\n`;
-      out(`${header}${appendTrailingNewline(normalized)}`);
+      serve(`${header}${appendTrailingNewline(normalized)}`, 'full');
     }
 
     writeSnapshot(cwd, absPath, normalized, hash);
@@ -241,17 +254,18 @@ export function readCommand({
   const diffResult = computeGitDiff(cwd, previous.content, normalized, absPath);
 
   if (!diffResult.ok) {
-    out(
+    serve(
       `MODIFIED since last read: ${rel}\n` +
         `Full content (git diff unavailable)\n` +
         `${appendTrailingNewline(normalized)}`,
+      'diff',
     );
     writeSnapshot(cwd, absPath, normalized, hash);
     return 0;
   }
 
   if (diffResult.status === 0 || diffResult.diff.length === 0) {
-    out(`MODIFIED since last read: ${rel}\n(no textual diff)\n`);
+    serve(`MODIFIED since last read: ${rel}\n(no textual diff)\n`, 'diff');
     writeSnapshot(cwd, absPath, normalized, hash);
     return 0;
   }
@@ -268,9 +282,10 @@ export function readCommand({
 
   const diffEstTokens = estimateTokens(diffText);
   const fullEstTokens = estimateTokens(normalized);
-  out(
+  serve(
     `MODIFIED since last read: ${rel} (~${diffEstTokens} est. diff tokens vs ~${fullEstTokens} full)\n` +
       `${appendTrailingNewline(diffText)}`,
+    'diff',
   );
 
   writeSnapshot(cwd, absPath, normalized, hash);
