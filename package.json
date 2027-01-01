@@ -1,7 +1,7 @@
 {
   "name": "or4nge",
   "version": "0.2.0",
-  "description": "Zero-dependency CLI that saves LLM agent tokens with compact command summaries and diff-based file reads.",
+  "description": "Token-saving CLI for AI coding agents: context packs, project maps, and compact test logs",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -18,5 +18,9 @@
   "scripts": {
     "test": "node --test",
     "qa": "node scripts/qa-pack-map.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SlpPan4/or4nge.git"
   }
 }
