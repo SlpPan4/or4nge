@@ -298,9 +298,11 @@ with `or4nge read <file> --lines A-B`.
 
 Existing configs missing newer fields keep their custom values and receive the new defaults
 at load time (including `tokenBudget.packMaxFiles`, `scan.excludePathParts`, and
-`scan.excludePaths: []`). Non-array or non-string `scan.excludePaths` values are ignored
-safely. Token budgets are approximate (`Math.ceil(chars / 4)`), with the
-hard character cap (`budgetTokens * 4`) as a safety guarantee.
+`scan.excludePaths: []`). A UTF-8 BOM at the start of `.or4nge.json` is tolerated (for
+example configs written by PowerShell), so `test.command` and `scan.excludePaths` still load.
+Non-array or non-string `scan.excludePaths` values are ignored safely. Token budgets are
+approximate (`Math.ceil(chars / 4)`), with the hard character cap (`budgetTokens * 4`) as a
+safety guarantee.
 
 ## Cache location
 

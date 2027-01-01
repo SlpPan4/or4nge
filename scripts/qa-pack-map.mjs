@@ -615,17 +615,22 @@ function main() {
           'Front/Discord/foo.js',
           "export function getStrats() {\n  return 'strats strats strats';\n}\n",
         );
+        // Write with a UTF-8 BOM (as PowerShell/Mapify does on disk) to ensure the
+        // real CLI config loader parses .or4nge.json instead of silently falling
+        // back to defaults.
         writeFixtureFile(
           miniMono,
           '.or4nge.json',
-          JSON.stringify(
-            {
-              version: 1,
-              scan: { excludePaths: ['Front/Discord'] },
-            },
-            null,
-            2,
-          ) + '\n',
+          '\uFEFF' +
+            JSON.stringify(
+              {
+                version: 1,
+                scan: { excludePaths: ['Front/Discord'] },
+              },
+              null,
+              2,
+            ) +
+            '\n',
         );
         const result = runCliCommand(ctx, [
           'pack',
@@ -644,6 +649,30 @@ function main() {
           throw new Error('expected Back/src/foo.js slice missing');
         }
         assertSliceInvariants(result.stdout, 'mini mono pack');
+
+        // One-off --exclude must merge with config exclusions, not replace them.
+        const merged = runCliCommand(ctx, [
+          'pack',
+          'strats',
+          '-C',
+          miniMono,
+          '--exclude',
+          'Back',
+          '--budget-tokens',
+          '2000',
+        ]);
+        expectStatus(merged, 0, 'mini mono pack --exclude Back');
+        assertBudget(merged.stdout, 2000, 'mini mono pack --exclude Back');
+        if (merged.stdout.includes('Front/Discord')) {
+          throw new Error('CLI --exclude replaced config scan.excludePaths');
+        }
+        if (
+          parsePackOutput(merged.stdout).some((slice) =>
+            slice.relPath.startsWith('Back/'),
+          )
+        ) {
+          throw new Error('CLI --exclude Back did not exclude Back slices');
+        }
       },
     );
 

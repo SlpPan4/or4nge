@@ -106,7 +106,7 @@ function normalizeExcludeInputs(rawPaths, out) {
 function mergeExcludePathsIntoExistingConfig(file, normalizedPaths, out) {
   let parsed;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     out(`Warning: could not update ${file}; existing config is not valid JSON.\n`);
     return;

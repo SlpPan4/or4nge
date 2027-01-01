@@ -168,7 +168,7 @@ export function loadConfig(cwd) {
   const file = configPath(cwd);
   let parsed;
   try {
-    const text = fs.readFileSync(file, 'utf8');
+    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
     parsed = JSON.parse(text);
   } catch {
     return defaultConfig();

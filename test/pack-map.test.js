@@ -758,6 +758,76 @@ test('loadConfig defaults scan.excludePaths to [] and filters non-string values'
   assert.deepEqual(loadConfig(dir).scan.excludePaths, []);
 });
 
+test('loadConfig strips UTF-8 BOM and keeps scan.excludePaths and test.command', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  const body = JSON.stringify(
+    {
+      version: 1,
+      tokenBudget: { packMaxFiles: 7 },
+      test: { command: 'echo bom-test' },
+      scan: { excludePaths: ['Front/Discord', 'Front/Telegram'] },
+    },
+    null,
+    2,
+  );
+  fs.writeFileSync(path.join(dir, '.or4nge.json'), `\uFEFF${body}\n`, 'utf8');
+  const config = loadConfig(dir);
+  assert.deepEqual(config.scan.excludePaths, [
+    'Front/Discord',
+    'Front/Telegram',
+  ]);
+  assert.equal(config.test.command, 'echo bom-test');
+  assert.equal(config.tokenBudget.packMaxFiles, 7);
+});
+
+test('pack CLI honors UTF-8 BOM config excludePaths without CLI flags and merges --exclude', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  writeMonorepoFixture(dir);
+  const body = JSON.stringify(
+    {
+      version: 1,
+      test: { command: 'echo bom-test' },
+      scan: { excludePaths: ['Front/Discord', 'Front/Telegram'] },
+    },
+    null,
+    2,
+  );
+  fs.writeFileSync(path.join(dir, '.or4nge.json'), `\uFEFF${body}\n`, 'utf8');
+
+  const configExcluded = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--budget-tokens',
+    '6000',
+  ]);
+  assert.equal(configExcluded.status, 0, configExcluded.stderr);
+  assert.ok(configExcluded.stdout.includes('Back/src/Strats.cs'));
+  assert.match(configExcluded.stdout, /Run tests: echo bom-test/);
+  assert.ok(!configExcluded.stdout.includes('Front/Discord'));
+  assert.ok(!configExcluded.stdout.includes('Front/Telegram'));
+  assert.ok(!configExcluded.stdout.includes('Front/'));
+
+  const merged = runCli([
+    'pack',
+    'strats',
+    '--dir',
+    dir,
+    '--exclude',
+    'Back',
+    '--budget-tokens',
+    '4000',
+  ]);
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.ok(!merged.stdout.includes('Front/Discord'));
+  assert.ok(!merged.stdout.includes('Front/Telegram'));
+  assert.ok(!merged.stdout.includes('Front/'));
+  assert.ok(!merged.stdout.includes('Back/src/Strats.cs'));
+});
+
 test('pack excludes config scan.excludePaths and merges one-off --exclude flags', (t) => {
   const dir = makeTempDir();
   t.after(() => cleanupDir(dir));

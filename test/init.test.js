@@ -189,6 +189,42 @@ test('init --exclude normalizes repeated, comma-separated and backslash paths', 
   assert.ok(Array.isArray(config.scan.ignoreDirs));
 });
 
+test('init --exclude merges into an existing UTF-8 BOM config without losing settings', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupDir(dir));
+  const configFile = path.join(dir, '.or4nge.json');
+  const custom = {
+    version: 1,
+    tokenBudget: { runSummaryChars: 2222 },
+    test: { command: 'echo bom-custom' },
+    scan: { excludePaths: ['Front/Discord'] },
+  };
+  fs.writeFileSync(
+    configFile,
+    `\uFEFF${JSON.stringify(custom, null, 2)}\n`,
+    'utf8',
+  );
+
+  const merged = runCli([
+    'init',
+    '--dir',
+    dir,
+    '--exclude',
+    'Front/Telegram',
+    '--exclude',
+    'front/discord',
+  ]);
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.doesNotMatch(merged.stdout, /could not update/i);
+  const updated = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  assert.deepEqual(updated.scan.excludePaths, [
+    'Front/Discord',
+    'Front/Telegram',
+  ]);
+  assert.equal(updated.tokenBudget.runSummaryChars, 2222);
+  assert.equal(updated.test.command, 'echo bom-custom');
+});
+
 test('init --exclude merges into existing config while no-exclude runs stay byte-identical', (t) => {
   const dir = makeTempDir();
   t.after(() => cleanupDir(dir));
