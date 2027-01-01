@@ -1,9 +1,30 @@
 {
   "name": "or4nge",
-  "version": "0.2.0",
-  "description": "Token-saving CLI for AI coding agents: context packs, project maps, and compact test logs",
+  "version": "0.3.0",
+  "description": "Zero-dependency CLI for AI coding agents: token-budgeted context packs, project maps, and compact command logs",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Dmytro Osipov",
+  "homepage": "https://github.com/SlpPan4/or4nge",
+  "bugs": {
+    "url": "https://github.com/SlpPan4/or4nge/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SlpPan4/or4nge.git"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "llm",
+    "context",
+    "tokens",
+    "token-optimization",
+    "coding-agent",
+    "cli",
+    "context-window",
+    "developer-tools"
+  ],
   "bin": {
     "or4nge": "./bin/or4nge.js"
   },
@@ -18,9 +39,5 @@
   "scripts": {
     "test": "node --test",
     "qa": "node scripts/qa-pack-map.mjs"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/SlpPan4/or4nge.git"
   }
 }

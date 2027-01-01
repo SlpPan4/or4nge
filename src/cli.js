@@ -10,7 +10,7 @@ import { packCommand } from './commands/pack.js';
 import { normalizePathEntry } from './scan.js';
 import { estimateTokens } from './tokens.js';
 
-const HELP_TEXT = `or4nge 0.2.0 — compact context for AI coding agents
+const HELP_TEXT = `or4nge 0.3.0 — compact context for AI coding agents
 
 Usage:
   or4nge [global options] <command> [options]

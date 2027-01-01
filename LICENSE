@@ -1,16 +1,145 @@
-﻿MIT License
+﻿OR4NGE SOURCE-AVAILABLE LICENSE
+Version 1.0, January 1, 2027
 
-Copyright (c) 2026 Dmytro Osipov
+Copyright (c) 2026-2027 Dmytro Osipov
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+0. DEFINITIONS
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+"Software" means the or4nge software, including its source code, executables,
+documentation, and associated files distributed under this License.
+
+"Copyright Holder" means Dmytro Osipov.
+
+"Modified Version" means any copy of the Software that contains additions,
+deletions, or other modifications to the Software.
+
+"Internal Commercial Use" means use of the Software or a Modified Version by
+you, your employees, or contractors acting solely on your behalf within your
+internal business or software-development activities. This includes developing,
+testing, building, and maintaining commercial products or services, including
+use on infrastructure operated for you by service providers. Internal Commercial
+Use does not include distributing the Software to third parties, making it
+available to third parties for their own use, or including it in a product or
+service provided to third parties.
+
+"Commercial Exploitation" means any of the following, except solely for
+Internal Commercial Use:
+
+  (a) selling, renting, leasing, sublicensing, or otherwise charging for the
+      Software, a Modified Version, copies of either, or access to either;
+
+  (b) charging for installation, download access, subscriptions, or hosted or
+      network access to the Software or a Modified Version;
+
+  (c) distributing or bundling the Software or a Modified Version with, or as
+      part of, a product or service offered for compensation;
+
+  (d) operating a commercial hosted service that provides third parties with
+      access to the functionality of the Software or a Modified Version; or
+
+  (e) monetizing access to the Software or a Modified Version through a
+      paywall, advertising, sponsorship, or a similar arrangement.
+
+"Noncommercial Distribution" means distribution or publication that does not
+involve Commercial Exploitation.
+
+1. PERMISSIONS
+
+Subject to your compliance with this License, the Copyright Holder grants you a
+worldwide, royalty-free, non-exclusive, non-transferable license, without the
+right to sublicense except through distribution expressly permitted below, to:
+
+  (a) use, copy, and modify the Software for lawful personal, educational,
+      research, hobby, charitable, or other noncommercial purposes;
+
+  (b) use, copy, and modify the Software for Internal Commercial Use; and
+
+  (c) distribute and publish the Software and Modified Versions solely through
+      Noncommercial Distribution.
+
+No other commercial rights are granted by this License.
+
+2. DISTRIBUTION AND ATTRIBUTION CONDITIONS
+
+Any distribution or publication of the Software or a Modified Version must
+satisfy all of the following conditions:
+
+  (a) The above copyright notice and the complete text of this License must be
+      included with every copy or substantial portion of the Software.
+
+  (b) The attribution "or4nge by Dmytro Osipov" must be retained in the source
+      code and in any documentation, about page, or third-party notices supplied
+      with the distribution. For a public source-code distribution, this
+      attribution must also appear in the README, NOTICE file, or another
+      conspicuous project file.
+
+  (c) A Modified Version must carry prominent notices stating that it was
+      modified, the date of the modifications, and a reasonable description of
+      the changes. You must not represent a Modified Version as the original or
+      official or4nge software.
+
+  (d) You must make clear to recipients that the Software and Modified Versions
+      are provided under this License. You may not remove or restrict the rights
+      granted to recipients by this License.
+
+3. COMMERCIAL RESTRICTIONS
+
+You may not engage in Commercial Exploitation of the Software or a Modified
+Version without a separate written agreement signed by the Copyright Holder.
+
+Without limiting the definitions above, this prohibition includes paid copies,
+paid downloads, paid subscriptions, paid hosting, commercial software bundles,
+commercial derivative products, and monetized access to the original Software
+or a Modified Version.
+
+Developing a commercial product with the assistance of the Software is permitted
+as Internal Commercial Use when the product itself does not contain, distribute,
+or provide third parties with access to the Software or a Modified Version.
+
+4. NAME, AUTHORSHIP, AND ENDORSEMENT
+
+This License does not grant any rights in the or4nge name or logo, the
+Copyright Holder's name, or any associated trademarks, except for truthful
+attribution and identification of the original Software.
+
+You may not claim authorship of the original Software, remove or obscure
+attribution, or use the or4nge name, the Copyright Holder's name, or associated
+branding to suggest that a Modified Version is official, endorsed by, or
+affiliated with the Copyright Holder without prior written permission.
+
+5. INPUTS AND OUTPUTS
+
+The Copyright Holder claims no ownership or license rights over your files,
+source code, data, prompts, or other content processed by the Software, or over
+output generated by the Software from that content. This section does not grant
+any additional rights in the Software itself.
+
+6. SEPARATE COMMERCIAL LICENSES
+
+The Copyright Holder may, at the Copyright Holder's sole discretion, grant
+commercial or other additional permissions under a separate written agreement.
+No distributor, contributor, or other third party is authorized to grant such
+permissions on the Copyright Holder's behalf.
+
+7. TERMINATION
+
+Any use, copying, modification, distribution, or other activity outside the
+scope of this License is unauthorized. Your rights under this License terminate
+automatically if you breach any of its terms. The Copyright Holder may reinstate
+your rights only through a separate written notice or agreement.
+
+Termination of your rights does not terminate the rights of recipients who
+received the Software or a Modified Version under this License and who remain
+in compliance with its terms.
+
+8. RESERVATION OF RIGHTS AND SEVERABILITY
+
+All rights not expressly granted by this License are reserved by the Copyright
+Holder. If any provision of this License is held unenforceable, that provision
+shall be enforced to the maximum extent permitted by applicable law, and the
+remaining provisions shall remain in effect.
+
+9. DISCLAIMER OF WARRANTY
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
