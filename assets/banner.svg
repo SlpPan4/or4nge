@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">or4nge — context packs and compact logs for AI coding agents</title>
+  <desc id="desc">Dark banner with an orange geometric logo, or4nge wordmark and three pills: zero dependencies, node 20+, source-available license.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17120E"/>
+      <stop offset="100%" stop-color="#0D0F12"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFB020"/>
+      <stop offset="100%" stop-color="#F4641E"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="316" rx="24" fill="url(#bg)" stroke="#2B2622" stroke-width="2"/>
+
+  <!-- Subtle accent glow lines -->
+  <rect x="36" y="42" width="6" height="236" rx="3" fill="url(#accent)" opacity="0.85"/>
+
+  <!-- Minimal geometric orange 'o' mark -->
+  <circle cx="138" cy="142" r="56" fill="none" stroke="url(#accent)" stroke-width="26"/>
+  <rect x="130" y="60" width="34" height="34" rx="8" fill="#FFB020" transform="rotate(14 147 77)"/>
+
+  <!-- Wordmark -->
+  <text x="232" y="162" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="84" font-weight="800" letter-spacing="-1">
+    <tspan fill="#F7F4F0">or</tspan><tspan fill="url(#accent)">4</tspan><tspan fill="#F7F4F0">nge</tspan>
+  </text>
+
+  <!-- Tagline -->
+  <text x="236" y="214" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="27" font-weight="500" fill="#C8C2BA">Give AI coding agents the right slice of code — not the whole repo.</text>
+
+  <!-- Pills -->
+  <rect x="236" y="248" width="224" height="40" rx="20" fill="#262019" stroke="#4A341D" stroke-width="1.5"/>
+  <circle cx="260" cy="268" r="5" fill="#FFB020"/>
+  <text x="276" y="275" font-family="'Segoe UI', Arial, sans-serif" font-size="18" font-weight="600" fill="#F3D5AE">zero dependencies</text>
+
+  <rect x="476" y="248" width="158" height="40" rx="20" fill="#1B2027" stroke="#2E3947" stroke-width="1.5"/>
+  <circle cx="500" cy="268" r="5" fill="#5BC88A"/>
+  <text x="516" y="275" font-family="'Segoe UI', Arial, sans-serif" font-size="18" font-weight="600" fill="#D5E5DC">node 20+</text>
+
+  <rect x="650" y="248" width="196" height="40" rx="20" fill="#1B2027" stroke="#2E3947" stroke-width="1.5"/>
+  <circle cx="674" cy="268" r="5" fill="#F4641E"/>
+  <text x="690" y="275" font-family="'Segoe UI', Arial, sans-serif" font-size="18" font-weight="600" fill="#E2E0DC">source-available</text>
+</svg>
