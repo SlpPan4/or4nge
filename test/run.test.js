@@ -53,7 +53,7 @@ test('run failing command returns non-zero, saves full log, and prints compact s
   const script = writeFile(
     dir,
     'fail.mjs',
-    "console.error('FAIL test A\\nAssertionError: expected 1 to be 2');\nprocess.exit(1);\n",
+    "console.error('FAIL test A\\nAssertionError: expected 1 to be 2');\nprocess.exitCode = 1;\n",
   );
 
   const result = runCli(['run', '--dir', dir, '--', quotedCommand(script)]);
@@ -89,7 +89,7 @@ test('run caps huge noisy output at maxChars while full log keeps every line', (
       "for (let i = 0; i < 50; i += 1) {",
       "  process.stdout.write('Error something went wrong on line ' + i + ' ' + 'x'.repeat(50) + '\\n');",
       '}',
-      'process.exit(1);',
+      'process.exitCode = 1;',
       '',
     ].join('\n'),
   );
